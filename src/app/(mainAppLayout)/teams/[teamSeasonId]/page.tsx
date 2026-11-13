@@ -183,10 +183,7 @@ export default async function TeamPage({ params }: PageProps) {
 
     const leagueLinksWithStandings = await Promise.all(
       safeLeagueLinks.map(async (link) => {
-        const competitionRecords = (await getTeamSeasonRecords(
-          link.leagueNodeSeasonId,
-          idNumber,
-        )) || [];
+        const competitionRecords = (await getTeamSeasonRecords(link.leagueNodeSeasonId)) || [];
         const teamCompetitionRecord = competitionRecords.find(
           (item) => item.teamSeasonId === idNumber,
         );

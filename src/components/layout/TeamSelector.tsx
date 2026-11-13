@@ -24,11 +24,9 @@ interface TeamSeasonOption {
   clubType?: string | null;
 }
 
-const PROGRAM_TYPE_OPTIONS = [
-  { value: "", label: "All Types" },
-  { value: "club", label: "Club" },
-  { value: "high_school", label: "High School" },
-];
+import { PROGRAM_MODE_SHORT_OPTIONS, matchesOrganizationType } from "@/lib/types/organization";
+
+const PROGRAM_TYPE_OPTIONS = PROGRAM_MODE_SHORT_OPTIONS;
 
 export function getProgramLevelTeamName(teamName: string, clubType?: string | null): string {
   if (!teamName) return "";
@@ -205,8 +203,7 @@ function TeamSelector({
 
   // Filter clubs based on selected Program Type and Season
   const filteredClubs = clubs.filter((c) => {
-    if (selectedClubType === "high_school" && c.type !== "high_school") return false;
-    if (selectedClubType === "club" && c.type && c.type !== "club") return false;
+    if (selectedClubType && !matchesOrganizationType(c.type, selectedClubType)) return false;
     if (selectedSeasonId) {
       const hasTeamInSeason = teamSeasons.some(
         (ts) => ts.clubId === c.id && ts.seasonId === Number(selectedSeasonId)
@@ -224,14 +221,9 @@ function TeamSelector({
       );
       if (!hasTeamInClub) return false;
     }
-    if (selectedClubType === "high_school") {
+    if (selectedClubType) {
       const hasTeamOfType = teamSeasons.some(
-        (ts) => ts.seasonId === s.id && ts.clubType === "high_school"
-      );
-      if (!hasTeamOfType) return false;
-    } else if (selectedClubType === "club") {
-      const hasTeamOfType = teamSeasons.some(
-        (ts) => ts.seasonId === s.id && (ts.clubType === "club" || !ts.clubType)
+        (ts) => ts.seasonId === s.id && matchesOrganizationType(ts.clubType, selectedClubType)
       );
       if (!hasTeamOfType) return false;
     }
@@ -240,10 +232,7 @@ function TeamSelector({
 
   // Filter team options based on selected Program Type, Season, and/or Club
   const rawFilteredTeams = teamSeasons.filter((ts) => {
-    const matchType =
-      !selectedClubType ||
-      (selectedClubType === "high_school" && ts.clubType === "high_school") ||
-      (selectedClubType === "club" && (ts.clubType === "club" || !ts.clubType));
+    const matchType = matchesOrganizationType(ts.clubType, selectedClubType);
     const matchSeason = selectedSeasonId ? ts.seasonId === Number(selectedSeasonId) : true;
     const matchClub = selectedClubId ? ts.clubId === Number(selectedClubId) : true;
     return matchType && matchSeason && matchClub;

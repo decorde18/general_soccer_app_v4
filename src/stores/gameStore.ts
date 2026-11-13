@@ -162,6 +162,19 @@ export interface GameStoreState {
     goalEvent?: GameEventGoal | null,
     saveAction?: PlayerAction | null,
   ) => void;
+  replacePenaltyEvent: (
+    optimisticPkId: number | string,
+    realPkEvent: GameEventPenalty,
+    optimisticMajorId: number | string,
+    realMajorEvent: GameEventMajor,
+    optimisticGoalId?: number | string | null,
+    realGoalEvent?: GameEventGoal | null,
+  ) => void;
+  removePenaltyEvent: (
+    penaltyId: number | string,
+    majorEventId: number | string,
+    goalId?: number | string | null,
+  ) => void;
 
   addMajorEvent: (majorEvent: any) => void;
   addPlayerAction: (action: PlayerAction) => void;
@@ -1577,6 +1590,85 @@ const useGameStore = create<GameStoreState>((set, get) => {
           updatedGame as unknown as CalculateTeamStatTotalsInput,
         ) as TeamStatTotals;
       }
+
+      set({ game: updatedGame });
+    },
+
+    replacePenaltyEvent: (
+      optimisticPkId,
+      realPkEvent,
+      optimisticMajorId,
+      realMajorEvent,
+      optimisticGoalId = null,
+      realGoalEvent = null,
+    ) => {
+      const game = get().game;
+      if (!game) return;
+
+      const updatedGame: Game = {
+        ...game,
+        gameEventsPenalties: (game.gameEventsPenalties || []).map((p) =>
+          p.id === optimisticPkId || (p as any).penalty_id === optimisticPkId
+            ? realPkEvent
+            : p,
+        ),
+        gameEventsMajor: (game.gameEventsMajor || []).map((m) =>
+          m.id === optimisticMajorId ? realMajorEvent : m,
+        ),
+      };
+
+      if (optimisticGoalId && realGoalEvent) {
+        const enrichedRealGoal = {
+          ...realGoalEvent,
+          game_time: realGoalEvent.game_time ?? realMajorEvent?.game_time,
+          period: realGoalEvent.period ?? realMajorEvent?.period,
+        };
+        updatedGame.gameEventsGoals = (game.gameEventsGoals || []).map((g) =>
+          g.id === optimisticGoalId || (g as any).goal_id === optimisticGoalId
+            ? enrichedRealGoal
+            : g,
+        );
+      }
+
+      set({ game: updatedGame });
+    },
+
+    removePenaltyEvent: (penaltyId, majorEventId, goalId = null) => {
+      const game = get().game;
+      if (!game) return;
+
+      const teamSeasonId = game.isHome
+        ? game.home_team_season_id
+        : game.away_team_season_id;
+
+      let goalsForDelta = 0;
+      let goalsAgainstDelta = 0;
+
+      if (goalId) {
+        const targetGoal = (game.gameEventsGoals || []).find(
+          (g) => g.id === goalId || (g as any).goal_id === goalId,
+        );
+        const isOurGoal = targetGoal?.team_season_id === teamSeasonId;
+        if (isOurGoal) goalsForDelta = 1;
+        else goalsAgainstDelta = 1;
+      }
+
+      const updatedGame: Game = {
+        ...game,
+        gameEventsPenalties: (game.gameEventsPenalties || []).filter(
+          (p) => p.id !== penaltyId && (p as any).penalty_id !== penaltyId,
+        ),
+        gameEventsMajor: (game.gameEventsMajor || []).filter(
+          (m) => m.id !== majorEventId,
+        ),
+        gameEventsGoals: goalId
+          ? (game.gameEventsGoals || []).filter(
+              (g) => g.id !== goalId && (g as any).goal_id !== goalId,
+            )
+          : game.gameEventsGoals,
+        goalsFor: Math.max(0, game.goalsFor - goalsForDelta),
+        goalsAgainst: Math.max(0, game.goalsAgainst - goalsAgainstDelta),
+      };
 
       set({ game: updatedGame });
     },

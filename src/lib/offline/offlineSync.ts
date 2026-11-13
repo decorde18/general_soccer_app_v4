@@ -6,7 +6,7 @@ import { toast } from "sonner";
 export interface QueuedOfflineAction {
   id: string;
   timestamp: number;
-  type: "goal" | "discipline" | "substitution" | "player_action" | "player_game" | "team_event" | "period_change";
+  type: "goal" | "discipline" | "penalty" | "substitution" | "player_action" | "player_game" | "team_event" | "period_change";
   endpoint: string;
   method: "POST" | "PUT" | "DELETE";
   payload: any;
@@ -117,7 +117,7 @@ export async function flushOfflineQueue(): Promise<{ synced: number; failed: num
       let payloadToSend = item.payload;
 
       // Handle dual major + child event payloads
-      if (item.payload?.majorPayload && (item.payload?.goalPayload || item.payload?.cardPayload)) {
+      if (item.payload?.majorPayload && (item.payload?.goalPayload || item.payload?.cardPayload || item.payload?.penaltyPayload)) {
         const majorRes = await fetch("/api/game_events_major", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -125,11 +125,31 @@ export async function flushOfflineQueue(): Promise<{ synced: number; failed: num
         }).then((r) => r.json());
 
         if (majorRes?.id) {
-          const childPayload = item.payload.goalPayload || item.payload.cardPayload;
-          payloadToSend = {
-            ...childPayload,
-            major_event_id: Number(majorRes.id),
-          };
+          if (item.payload.penaltyPayload) {
+            let createdGoalId: number | null = null;
+            if (item.payload.goalPayload) {
+              const goalRes = await fetch("/api/game_events_goals", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  ...item.payload.goalPayload,
+                  major_event_id: Number(majorRes.id),
+                }),
+              }).then((r) => r.json());
+              if (goalRes?.id) createdGoalId = Number(goalRes.id);
+            }
+            payloadToSend = {
+              ...item.payload.penaltyPayload,
+              major_event_id: Number(majorRes.id),
+              goal_id: createdGoalId,
+            };
+          } else {
+            const childPayload = item.payload.goalPayload || item.payload.cardPayload;
+            payloadToSend = {
+              ...childPayload,
+              major_event_id: Number(majorRes.id),
+            };
+          }
         }
       }
 

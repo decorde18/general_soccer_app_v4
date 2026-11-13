@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { getLeagueById, getLeagueNodeSeasons, getTeamSeasonRecords, getGames, getSeasons } from "@/lib/data/queries";
+import { resolveStandingsRuleset } from "@/lib/standings/resolveStandingsRuleset";
 import { Card } from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 import Link from "next/link";
@@ -34,9 +35,10 @@ export default async function LeagueDetailsPage({ params }: PageProps) {
     );
   }
 
-  const [league, seasons] = await Promise.all([
+  const [league, seasons, leagueRuleset] = await Promise.all([
     getLeagueById(idNumber),
     getSeasons(),
+    resolveStandingsRuleset(null, idNumber),
   ]);
 
   if (!league) {
@@ -63,7 +65,7 @@ export default async function LeagueDetailsPage({ params }: PageProps) {
   const activeSeasonId = activeSeason?.id;
 
   const [nodeSeasons, allGames] = await Promise.all([
-    getLeagueNodeSeasons(idNumber, activeSeasonId),
+    getLeagueNodeSeasons(idNumber, activeSeasonId, true),
     getGames({ leagueId: idNumber, seasonId: activeSeasonId }),
   ]);
 
@@ -75,13 +77,15 @@ export default async function LeagueDetailsPage({ params }: PageProps) {
       // Filter games for this specific node season/division
       const enrolledTeamIds = new Set(standings.map(t => teamSeasonIdToNumber(t.teamSeasonId)));
       const divisionGames = allGames.filter((g) => {
-        // If BOTH teams are in this division, it's a division match
-        return enrolledTeamIds.has(g.homeTeamSeasonId) && enrolledTeamIds.has(g.awayTeamSeasonId);
+        // If at least one team is enrolled in this division, it belongs to this division's matches & schedule
+        return enrolledTeamIds.has(g.homeTeamSeasonId) || enrolledTeamIds.has(g.awayTeamSeasonId);
       });
 
       return {
         id: ns.id,
+        leagueNodeId: ns.leagueNodeId,
         leagueNodeName: ns.leagueNodeName,
+        fullPath: ns.fullPath,
         seasonName: ns.seasonName,
         standings: standings.map(s => ({
           teamSeasonId: s.teamSeasonId,
@@ -94,6 +98,10 @@ export default async function LeagueDetailsPage({ params }: PageProps) {
           goalsFor: s.goalsFor,
           goalsAgainst: s.goalsAgainst,
           points: s.points,
+          bonusPoints: s.bonusPoints,
+          shutouts: s.shutouts,
+          pointsPerGame: s.pointsPerGame,
+          tiebreakerReason: s.tiebreakerReason,
         })),
         games: divisionGames.map(g => ({
           id: g.id,
@@ -111,6 +119,14 @@ export default async function LeagueDetailsPage({ params }: PageProps) {
           awayScore: g.awayScore,
           locationName: g.locationName,
         })).slice(0, 12),
+        unplayedMatches: divisionGames
+          .filter(g => g.status === "scheduled" || g.status === "in_progress")
+          .map(g => ({
+            id: g.id,
+            homeTeamSeasonId: g.homeTeamSeasonId,
+            awayTeamSeasonId: g.awayTeamSeasonId,
+            status: g.status,
+          })),
       };
     })
   );
@@ -163,6 +179,7 @@ export default async function LeagueDetailsPage({ params }: PageProps) {
           description={league.description}
           divisions={activeDivisions}
           tournamentGames={tournamentGames}
+          initialRuleset={leagueRuleset}
         />
       </Suspense>
     </main>

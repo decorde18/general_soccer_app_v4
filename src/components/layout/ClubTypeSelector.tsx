@@ -2,6 +2,7 @@
 
 import React from "react";
 import Select from "@/components/ui/Select";
+import { PROGRAM_MODE_SHORT_OPTIONS } from "@/lib/types/organization";
 
 interface ClubTypeSelectorProps {
   value: string;
@@ -9,11 +10,7 @@ interface ClubTypeSelectorProps {
   className?: string;
 }
 
-export const CLUB_TYPE_OPTIONS = [
-  { value: "", label: "All Types" },
-  { value: "club", label: "Club" },
-  { value: "high_school", label: "High School" },
-];
+export const CLUB_TYPE_OPTIONS = PROGRAM_MODE_SHORT_OPTIONS;
 
 export default function ClubTypeSelector({
   value,
@@ -23,10 +20,10 @@ export default function ClubTypeSelector({
   return (
     <div className={`p-4 border-b border-border ${className}`}>
       <Select
-        label="Program Type"
+        label="Organization Mode"
         value={value}
         onChange={onChange}
-        options={CLUB_TYPE_OPTIONS}
+        options={PROGRAM_MODE_SHORT_OPTIONS}
         width="full"
         showPlaceholder={false}
       />

@@ -3,11 +3,13 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { resolveKnockoutPlaceholders } from "@/lib/actions/league-actions";
-import { Zap, Calendar, MapPin, Trophy, Filter, Layers, Table, LayoutGrid } from "lucide-react";
+import { resolveKnockoutPlaceholders, previewKnockoutPlaceholders } from "@/lib/actions/league-actions";
+import { Zap, Calendar, MapPin, Trophy, Filter, Layers, Table, LayoutGrid, Eye } from "lucide-react";
 import { formatDateStandard, formatTimeStandard } from "@/lib/utils/dateTimeUtils";
 import LocationDetailsModal from "@/components/location/LocationDetailsModal";
 import LocationLink from "@/components/shared/LocationLink";
+import Modal from "@/components/ui/Modal";
+import Button from "@/components/ui/Button";
 
 interface GameRecord {
   id: number;
@@ -42,7 +44,28 @@ export default function TournamentScheduleView({
   const [selectedDivision, setSelectedDivision] = useState<string>("all");
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [isResolving, setIsResolving] = useState(false);
+  const [previewData, setPreviewData] = useState<any | null>(null);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [selectedLocationModal, setSelectedLocationModal] = useState<{ id: number | null; name?: string | null; subName?: string | null } | null>(null);
+
+  const handleOpenPreview = async () => {
+    if (!leagueId) return;
+    setIsLoadingPreview(true);
+    try {
+      const res = await previewKnockoutPlaceholders(leagueId);
+      if (res.success && res.qualification) {
+        setPreviewData(res.qualification);
+        setIsPreviewOpen(true);
+      } else {
+        toast.error(res.message || "Failed to load playoff seeding preview.");
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Error loading preview");
+    } finally {
+      setIsLoadingPreview(false);
+    }
+  };
 
   const handleResolveSeedings = async () => {
     if (!leagueId) return;
@@ -89,15 +112,27 @@ export default function TournamentScheduleView({
         {/* Filters & Actions */}
         <div className="flex flex-wrap items-center gap-3">
           {leagueId && (
-            <button
-              onClick={handleResolveSeedings}
-              disabled={isResolving}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-lg transition-all disabled:opacity-50"
-              title="Automatically update knockout TBD/placeholder teams based on current group stage standings"
-            >
-              <Zap className="h-3.5 w-3.5" />
-              <span>{isResolving ? "Resolving..." : "Resolve Seedings"}</span>
-            </button>
+            <>
+              <button
+                onClick={handleOpenPreview}
+                disabled={isLoadingPreview}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-sky-300 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 rounded-lg transition-all disabled:opacity-50"
+                title="Preview advancing teams and projected playoff seedings"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>{isLoadingPreview ? "Loading..." : "Seeding Preview"}</span>
+              </button>
+
+              <button
+                onClick={handleResolveSeedings}
+                disabled={isResolving}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-lg transition-all disabled:opacity-50"
+                title="Automatically update knockout TBD/placeholder teams based on current group stage standings"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>{isResolving ? "Resolving..." : "Resolve Seedings"}</span>
+              </button>
+            </>
           )}
           {divisions.length > 1 && (
             <div className="flex items-center gap-1.5 text-xs text-slate-300">
@@ -310,6 +345,122 @@ export default function TournamentScheduleView({
             </div>
           ))}
         </div>
+      )}
+
+      {/* Playoff Seeding & Advancement Preview Modal */}
+      {isPreviewOpen && previewData && (
+        <Modal
+          isOpen={isPreviewOpen}
+          onClose={() => setIsPreviewOpen(false)}
+          title="Playoff Seeding & Advancement Preview"
+          size="lg"
+          footer={
+            <div className="flex items-center justify-between w-full">
+              <Button variant="outline" size="sm" onClick={() => setIsPreviewOpen(false)}>
+                Close
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={async () => {
+                  setIsPreviewOpen(false);
+                  await handleResolveSeedings();
+                }}
+                disabled={isResolving}
+              >
+                <Zap className="h-4 w-4 mr-1.5" />
+                <span>{isResolving ? "Resolving..." : "Apply Seedings to Schedule"}</span>
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-6 max-h-[70vh] overflow-y-auto pr-1">
+            {/* Direct Qualifiers */}
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-1.5">
+                <Trophy className="h-3.5 w-3.5" />
+                <span>Direct Postseason Qualifiers ({previewData.directQualifiers?.length || 0})</span>
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(previewData.directQualifiers || []).map((t: any) => (
+                  <div key={t.teamId} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-900 border border-emerald-500/30 text-xs">
+                    <div>
+                      <span className="font-bold text-white">{t.teamName}</span>
+                      <div className="text-[10px] text-slate-400">{t.sourceGroupName} • #{t.groupRank} in Group</div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px]">
+                      Seed #{t.overallSeed}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Wildcards (if any) */}
+            {previewData.wildcards && previewData.wildcards.length > 0 && (
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-sky-400 mb-2 flex items-center gap-1.5">
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>Wildcard Advancing Teams ({previewData.wildcards.length})</span>
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {previewData.wildcards.map((w: any) => (
+                    <div key={w.teamId} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-900 border border-sky-500/30 text-xs">
+                      <div>
+                        <span className="font-bold text-white">{w.teamName}</span>
+                        <div className="text-[10px] text-slate-400">{w.sourceGroupName} • {w.note || `${w.normalizedPoints} pts`}</div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded font-mono font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40 text-[11px]">
+                        Seed #{w.overallSeed}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Knockout Matchup Resolutions */}
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400 mb-2 flex items-center gap-1.5">
+                <Zap className="h-3.5 w-3.5" />
+                <span>Knockout Matchups Ready to Seed</span>
+              </h4>
+              {(!previewData.bracketResolutions || previewData.bracketResolutions.length === 0) ? (
+                <p className="text-xs text-slate-400">No TBD placeholder knockout matches detected in schedule.</p>
+              ) : (
+                <div className="space-y-2">
+                  {previewData.bracketResolutions.map((match: any) => (
+                    <div key={match.gameId} className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-xs flex items-center justify-between">
+                      <div className="space-y-1">
+                        <div className="font-bold text-white">
+                          <span className={match.resolvedHomeTeam ? "text-emerald-400" : "text-amber-400"}>
+                            {match.resolvedHomeTeam ? match.resolvedHomeTeam.teamName : match.homePlaceholder}
+                          </span>
+                          {" vs "}
+                          <span className={match.resolvedAwayTeam ? "text-emerald-400" : "text-amber-400"}>
+                            {match.resolvedAwayTeam ? match.resolvedAwayTeam.teamName : match.awayPlaceholder}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono">
+                          Slot: {match.homePlaceholder} vs {match.awayPlaceholder}
+                        </div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        match.status === "FULLY_RESOLVED"
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                          : match.status === "PARTIALLY_RESOLVED"
+                          ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                          : "bg-slate-800 text-slate-400 border border-slate-700"
+                      }`}>
+                        {match.status === "FULLY_RESOLVED" ? "Ready" : match.status === "PARTIALLY_RESOLVED" ? "Partial" : "Waiting"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

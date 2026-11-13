@@ -36,9 +36,9 @@ import {
   RosterImportRecord,
   ParentImportRecord,
 } from "@/lib/actions/import-actions";
-import EntityMatchingWizardModal from "@/components/admin/importer/EntityMatchingWizardModal";
+import EntityMatchingWizardModal, { UnmatchedFieldItem } from "@/components/admin/importer/EntityMatchingWizardModal";
 import { createInlineLeague, createInlineLeagueNode, carryoverLeagueTeamsFromPreviousSeason } from "@/lib/actions/league-actions";
-import { discernVenueAndField, discernClubAndTeam, isTbdOrSeedTeam } from "@/lib/utils/locationUtils";
+import { discernVenueAndField, discernClubAndTeam, isTbdOrSeedTeam, normalizeTeamName } from "@/lib/utils/locationUtils";
 import { normalizeGender, formatGenderDisplay } from "@/lib/utils/gender";
 import { parseGameDatesAndTimesUTC } from "@/lib/utils/dateTimeUtils";
 
@@ -96,6 +96,10 @@ function detectScheduleHeaderMapping(headers: string[]) {
     sublocation: -1,
     gameType: -1,
     divisionName: -1,
+    homeScore: -1,
+    awayScore: -1,
+    status: -1,
+    gameNumber: -1,
   };
 
   headers.forEach((header, idx) => {
@@ -172,6 +176,34 @@ function detectScheduleHeaderMapping(headers: string[]) {
       sMap.divisionName = idx;
     } else if (sMap.divisionName === -1 && (h.includes("division") || h.includes("agegroup") || h.includes("bracket"))) {
       sMap.divisionName = idx;
+    }
+
+    // 10. HOME SCORE
+    if (h === "homescore" || h === "hscore" || h === "hg" || h === "homegoals" || h === "scorehome") {
+      sMap.homeScore = idx;
+    } else if (sMap.homeScore === -1 && (h.includes("homescore") || h.includes("hscore"))) {
+      sMap.homeScore = idx;
+    }
+
+    // 11. AWAY SCORE
+    if (h === "awayscore" || h === "ascore" || h === "ag" || h === "awaygoals" || h === "scoreaway") {
+      sMap.awayScore = idx;
+    } else if (sMap.awayScore === -1 && (h.includes("awayscore") || h.includes("ascore"))) {
+      sMap.awayScore = idx;
+    }
+
+    // 12. STATUS
+    if (h === "status" || h === "gamestatus" || h === "matchstatus" || h === "result") {
+      sMap.status = idx;
+    } else if (sMap.status === -1 && (h.includes("status") || h.includes("result"))) {
+      sMap.status = idx;
+    }
+
+    // 13. GAME / MATCH NUMBER
+    if (h === "gm" || h === "gm#" || h === "game" || h === "game#" || h === "gamenumber" || h === "match" || h === "match#" || h === "matchnumber" || h === "gameid" || h === "matchid") {
+      sMap.gameNumber = idx;
+    } else if (sMap.gameNumber === -1 && (h === "gm" || h.includes("gamenum") || h.includes("matchnum"))) {
+      sMap.gameNumber = idx;
     }
   });
 
@@ -357,7 +389,7 @@ export default function BatchImporterClient({
   const [unmatchedClubs, setUnmatchedClubs] = useState<string[]>([]);
   const [unmatchedTeams, setUnmatchedTeams] = useState<{ teamName: string; clubName: string }[]>([]);
   const [unmatchedLocations, setUnmatchedLocations] = useState<string[]>([]);
-  const [unmatchedFields, setUnmatchedFields] = useState<string[]>([]);
+  const [unmatchedFields, setUnmatchedFields] = useState<(string | UnmatchedFieldItem)[]>([]);
   const [dbClubs, setDbClubs] = useState<{ id: number; name: string; abbreviation?: string }[]>([]);
   const [dbLocations, setDbLocations] = useState<{ id: number; name: string; abbreviation?: string; address?: string | null }[]>([]);
   const [dbSublocations, setDbSublocations] = useState<{ id: number; name: string; code?: string; locationId?: number; locationName?: string }[]>([]);
@@ -533,6 +565,10 @@ export default function BatchImporterClient({
     sublocation: number;
     gameType: number;
     divisionName: number;
+    homeScore: number;
+    awayScore: number;
+    status: number;
+    gameNumber: number;
   }>({
     startDate: -1,
     startTime: -1,
@@ -545,6 +581,10 @@ export default function BatchImporterClient({
     sublocation: -1,
     gameType: -1,
     divisionName: -1,
+    homeScore: -1,
+    awayScore: -1,
+    status: -1,
+    gameNumber: -1,
   });
 
   // Parsed records state
@@ -832,13 +872,54 @@ export default function BatchImporterClient({
       let awayTeamName = isAwayTbd ? "TBD" : discernedAway.teamName;
       const rawAwayPlaceholder = isAwayTbd ? rawAwayTeam || discernedAway.teamName || "TBD" : undefined;
 
-      const gender = activeMapping.gender >= 0 ? normalizeGenderInput(parts[activeMapping.gender]) : "MIXED";
       const rawLoc = activeMapping.location >= 0 ? parts[activeMapping.location] || undefined : undefined;
       const rawSub = activeMapping.sublocation >= 0 ? parts[activeMapping.sublocation] || undefined : undefined;
       const discernedLoc = discernVenueAndField(rawLoc, rawSub);
 
       const rawType = activeMapping.gameType >= 0 ? parts[activeMapping.gameType] : undefined;
       const divisionName = activeMapping.divisionName >= 0 ? parts[activeMapping.divisionName] || undefined : undefined;
+
+      // Determine gender with fallback deduction from division or team names
+      let gender: "MALE" | "FEMALE" | "MIXED" = "MIXED";
+      if (activeMapping.gender >= 0 && parts[activeMapping.gender]) {
+        gender = normalizeGenderInput(parts[activeMapping.gender]);
+      } else if (divisionName) {
+        const divClean = divisionName.trim().toUpperCase();
+        if (divClean.startsWith("GU") || divClean.startsWith("G-") || divClean.startsWith("G ") || divClean.includes("GIRL")) {
+          gender = "FEMALE";
+        } else if (divClean.startsWith("BU") || divClean.startsWith("B-") || divClean.startsWith("B ") || divClean.includes("BOY")) {
+          gender = "MALE";
+        }
+      }
+      if (gender === "MIXED") {
+        const combinedNames = `${rawHomeTeam} ${rawAwayTeam}`.toUpperCase();
+        if (combinedNames.includes(" G20") || combinedNames.includes(" GU") || combinedNames.includes("GIRL")) {
+          gender = "FEMALE";
+        } else if (combinedNames.includes(" B20") || combinedNames.includes(" BU") || combinedNames.includes("BOY")) {
+          gender = "MALE";
+        }
+      }
+
+      // Parse score and status
+      const rawHomeScore = activeMapping.homeScore >= 0 ? parts[activeMapping.homeScore] : undefined;
+      const rawAwayScore = activeMapping.awayScore >= 0 ? parts[activeMapping.awayScore] : undefined;
+      const rawStatus = activeMapping.status >= 0 ? parts[activeMapping.status] : undefined;
+      const rawGameNumber = activeMapping.gameNumber >= 0 ? parts[activeMapping.gameNumber] : undefined;
+
+      let homeScore: number | string | null = null;
+      if (rawHomeScore !== undefined && rawHomeScore.trim() !== "") {
+        const parsed = Number(rawHomeScore.trim());
+        if (!isNaN(parsed)) homeScore = parsed;
+      }
+
+      let awayScore: number | string | null = null;
+      if (rawAwayScore !== undefined && rawAwayScore.trim() !== "") {
+        const parsed = Number(rawAwayScore.trim());
+        if (!isNaN(parsed)) awayScore = parsed;
+      }
+
+      const status = rawStatus?.trim() || undefined;
+      const gameNumber = rawGameNumber?.trim() || undefined;
 
       let gameType = rawType ? normalizeScheduleGameType(rawType, defaultScheduleGameType) : defaultScheduleGameType;
 
@@ -884,6 +965,10 @@ export default function BatchImporterClient({
         isAwayTbd,
         rawHomePlaceholder,
         rawAwayPlaceholder,
+        homeScore,
+        awayScore,
+        status,
+        gameNumber,
       });
     }
 
@@ -939,7 +1024,7 @@ export default function BatchImporterClient({
           const missingTeams: { teamName: string; clubName: string }[] = [];
           const missingClubs: string[] = [];
           const missingLocs: string[] = [];
-          const missingSublocs: string[] = [];
+          const missingSublocs: (string | UnmatchedFieldItem)[] = [];
 
           const existingLocNames = new Set(existingLocations.map((l) => l.name.toLowerCase().trim()));
           const existingLocAbbrs = new Set(
@@ -954,13 +1039,15 @@ export default function BatchImporterClient({
             // Check Club Matching
             if (rec.homeClubName && rec.homeClubName.toLowerCase().trim() !== "tbd" && !isTbdOrSeedTeam(rec.homeClubName)) {
               const hcLower = rec.homeClubName.toLowerCase().trim();
-              if (!existingClubNames.has(hcLower) && !existingClubAbbrs.has(hcLower)) {
+              const isWny = hcLower.startsWith("wny");
+              if (!existingClubNames.has(hcLower) && !existingClubAbbrs.has(hcLower) && !(isWny && existingClubAbbrs.has("wny"))) {
                 if (!missingClubs.includes(rec.homeClubName.trim())) missingClubs.push(rec.homeClubName.trim());
               }
             }
             if (rec.awayClubName && rec.awayClubName.toLowerCase().trim() !== "tbd" && !isTbdOrSeedTeam(rec.awayClubName)) {
               const acLower = rec.awayClubName.toLowerCase().trim();
-              if (!existingClubNames.has(acLower) && !existingClubAbbrs.has(acLower)) {
+              const isWny = acLower.startsWith("wny");
+              if (!existingClubNames.has(acLower) && !existingClubAbbrs.has(acLower) && !(isWny && existingClubAbbrs.has("wny"))) {
                 if (!missingClubs.includes(rec.awayClubName.trim())) missingClubs.push(rec.awayClubName.trim());
               }
             }
@@ -969,7 +1056,8 @@ export default function BatchImporterClient({
             if (rec.homeTeamName && rec.homeTeamName.toLowerCase().trim() !== "tbd" && !isTbdOrSeedTeam(rec.homeTeamName) && !rec.isHomeTbd) {
               const hFull = `${rec.homeClubName} ${rec.homeTeamName}`.toLowerCase().trim();
               const hSimple = rec.homeTeamName.toLowerCase().trim();
-              if (!existingTeamFull.has(hFull) && !existingTeamSimple.has(hSimple)) {
+              const hNormalized = normalizeTeamName(rec.homeTeamName).toLowerCase().trim();
+              if (!existingTeamFull.has(hFull) && !existingTeamSimple.has(hSimple) && !existingTeamSimple.has(hNormalized)) {
                 const tName = rec.homeTeamName.trim();
                 const cName = rec.homeClubName ? rec.homeClubName.trim() : "";
                 if (!missingTeams.some((t) => t.teamName === tName && t.clubName === cName)) {
@@ -981,7 +1069,8 @@ export default function BatchImporterClient({
             if (rec.awayTeamName && rec.awayTeamName.toLowerCase().trim() !== "tbd" && !isTbdOrSeedTeam(rec.awayTeamName) && !rec.isAwayTbd) {
               const aFull = `${rec.awayClubName} ${rec.awayTeamName}`.toLowerCase().trim();
               const aSimple = rec.awayTeamName.toLowerCase().trim();
-              if (!existingTeamFull.has(aFull) && !existingTeamSimple.has(aSimple)) {
+              const aNormalized = normalizeTeamName(rec.awayTeamName).toLowerCase().trim();
+              if (!existingTeamFull.has(aFull) && !existingTeamSimple.has(aSimple) && !existingTeamSimple.has(aNormalized)) {
                 const tName = rec.awayTeamName.trim();
                 const cName = rec.awayClubName ? rec.awayClubName.trim() : "";
                 if (!missingTeams.some((t) => t.teamName === tName && t.clubName === cName)) {
@@ -1854,6 +1943,86 @@ export default function BatchImporterClient({
                   options={columnSelectOptions}
                 />
               </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                  <span>Home Score (Optional)</span>
+                  {scheduleMapping.homeScore >= 0 ? (
+                    <span className="text-[10px] text-emerald-400 font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">
+                      Mapped ✓
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-slate-400 font-normal">Optional</span>
+                  )}
+                </label>
+                <Select
+                  value={String(scheduleMapping.homeScore)}
+                  onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                    setScheduleMapping((prev) => ({ ...prev, homeScore: Number(e.target.value) }))
+                  }
+                  options={columnSelectOptions}
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                  <span>Away Score (Optional)</span>
+                  {scheduleMapping.awayScore >= 0 ? (
+                    <span className="text-[10px] text-emerald-400 font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">
+                      Mapped ✓
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-slate-400 font-normal">Optional</span>
+                  )}
+                </label>
+                <Select
+                  value={String(scheduleMapping.awayScore)}
+                  onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                    setScheduleMapping((prev) => ({ ...prev, awayScore: Number(e.target.value) }))
+                  }
+                  options={columnSelectOptions}
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                  <span>Match Status (Optional)</span>
+                  {scheduleMapping.status >= 0 ? (
+                    <span className="text-[10px] text-emerald-400 font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">
+                      Mapped ✓
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-slate-400 font-normal">Optional</span>
+                  )}
+                </label>
+                <Select
+                  value={String(scheduleMapping.status)}
+                  onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                    setScheduleMapping((prev) => ({ ...prev, status: Number(e.target.value) }))
+                  }
+                  options={columnSelectOptions}
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                  <span>Game / Match # (Optional)</span>
+                  {scheduleMapping.gameNumber >= 0 ? (
+                    <span className="text-[10px] text-emerald-400 font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">
+                      Mapped ✓
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-slate-400 font-normal">Optional</span>
+                  )}
+                </label>
+                <Select
+                  value={String(scheduleMapping.gameNumber)}
+                  onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                    setScheduleMapping((prev) => ({ ...prev, gameNumber: Number(e.target.value) }))
+                  }
+                  options={columnSelectOptions}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -2099,6 +2268,8 @@ export default function BatchImporterClient({
                     <th className="p-2.5">Date & Time</th>
                     <th className="p-2.5">Home Team</th>
                     <th className="p-2.5">Away Team</th>
+                    <th className="p-2.5 text-center">Score</th>
+                    <th className="p-2.5">Status</th>
                     <th className="p-2.5">Location / Field</th>
                     <th className="p-2.5">Play Type</th>
                     <th className="p-2.5">Matchup / Notes</th>
@@ -2124,6 +2295,28 @@ export default function BatchImporterClient({
                           </span>
                         ) : (
                           `${s.awayClubName ? `${s.awayClubName} ` : ""}${s.awayTeamName}`
+                        )}
+                      </td>
+                      <td className="p-2.5 font-bold text-center">
+                        {s.homeScore !== undefined && s.homeScore !== null && s.awayScore !== undefined && s.awayScore !== null ? (
+                          <span className="text-white bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
+                            {s.homeScore} - {s.awayScore}
+                          </span>
+                        ) : (
+                          <span className="text-slate-600">-</span>
+                        )}
+                      </td>
+                      <td className="p-2.5">
+                        {s.status ? (
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-bold ${
+                            s.status.toLowerCase().includes("box") || s.status.toLowerCase().includes("final") || s.status.toLowerCase().includes("comp")
+                              ? "bg-emerald-950/80 text-emerald-300 border border-emerald-700/60"
+                              : "bg-slate-800 text-slate-400"
+                          }`}>
+                            {s.status}
+                          </span>
+                        ) : (
+                          <span className="text-slate-600">-</span>
                         )}
                       </td>
                       <td className="p-2.5 text-slate-300">

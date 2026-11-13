@@ -6,7 +6,7 @@ import { requireSession, verifyAdmin } from "@/lib/auth/auth-utils";
 
 import { resolveOrCreateDivisionHierarchy } from "@/lib/actions/league-actions";
 import { deriveClubAbbreviation } from "@/lib/utils/teamName";
-import { discernVenueAndField, discernClubAndTeam, isTbdOrSeedTeam } from "@/lib/utils/locationUtils";
+import { discernVenueAndField, discernClubAndTeam, isTbdOrSeedTeam, normalizeTeamName } from "@/lib/utils/locationUtils";
 import { normalizeGender, GenderValue } from "@/lib/utils/gender";
 import { resolveHierarchyGameSettings, SYSTEM_DEFAULT_GAME_SETTINGS } from "@/lib/utils/gameRules";
 
@@ -38,6 +38,10 @@ export interface ScheduleImportRecord {
   isAwayTbd?: boolean;
   rawHomePlaceholder?: string;
   rawAwayPlaceholder?: string;
+  homeScore?: number | string | null;
+  awayScore?: number | string | null;
+  status?: string;
+  gameNumber?: string | number;
 }
 
 /**
@@ -221,6 +225,161 @@ function parseGameDatesAndTimes(dateStr: string, timeStr?: string, defaultDurati
   return parseGameDatesAndTimesUTC(dateStr, timeStr, defaultDurationMinutes);
 }
 
+async function applyGameScore(
+  gameId: number,
+  homeTeamSeasonId: number,
+  awayTeamSeasonId: number,
+  homeScore: number,
+  awayScore: number
+) {
+  // 1. Delete previous synthetic goal events for this game if any (Rule 6 cascade integrity)
+  const existingGoals = await prisma.game_events_major.findMany({
+    where: {
+      game_id: gameId,
+      event_type: "goal",
+    },
+    select: { id: true },
+  });
+
+  if (existingGoals.length > 0) {
+    const goalIds = existingGoals.map((g) => g.id);
+    await prisma.game_events_goals.deleteMany({
+      where: {
+        major_event_id: { in: goalIds },
+      },
+    });
+    await prisma.game_events_major.deleteMany({
+      where: {
+        id: { in: goalIds },
+      },
+    });
+  }
+
+  // 2. Create home team goal events
+  for (let i = 0; i < homeScore; i++) {
+    const major = await prisma.game_events_major.create({
+      data: {
+        game_id: gameId,
+        event_type: "goal",
+        game_time: 0,
+        period: 1,
+        clock_should_run: true,
+        details: "Match Score Entry",
+      },
+    });
+
+    await prisma.game_events_goals.create({
+      data: {
+        major_event_id: major.id,
+        team_season_id: homeTeamSeasonId,
+        scorer_player_game_id: null,
+        is_own_goal: false,
+      },
+    });
+  }
+
+  // 3. Create away team goal events
+  for (let i = 0; i < awayScore; i++) {
+    const major = await prisma.game_events_major.create({
+      data: {
+        game_id: gameId,
+        event_type: "goal",
+        game_time: 0,
+        period: 1,
+        clock_should_run: true,
+        details: "Match Score Entry",
+      },
+    });
+
+    await prisma.game_events_goals.create({
+      data: {
+        major_event_id: major.id,
+        team_season_id: awayTeamSeasonId,
+        scorer_player_game_id: null,
+        is_own_goal: false,
+      },
+    });
+  }
+
+  // 4. Update game status to completed
+  await prisma.games.update({
+    where: { id: gameId },
+    data: { status: "completed" },
+  });
+}
+
+async function getGameScore(gameId: number, homeTeamSeasonId: number) {
+  const goalEvents = await prisma.game_events_major.findMany({
+    where: { game_id: gameId, event_type: "goal" },
+    include: { game_events_goals: true },
+  });
+  if (!goalEvents || goalEvents.length === 0) return null;
+  let homeScore = 0;
+  let awayScore = 0;
+  for (const major of goalEvents) {
+    for (const goal of major.game_events_goals) {
+      if (goal.team_season_id === homeTeamSeasonId) {
+        homeScore++;
+      } else {
+        awayScore++;
+      }
+    }
+  }
+  return { homeScore, awayScore };
+}
+
+async function attachGameLeagueNodesAndEnrollments(
+  gameId: number,
+  resolvedNodeSeason: { leagueNodeId: number; nodeSeasonId: number },
+  homeTeamSeasonId: number,
+  awayTeamSeasonId: number,
+  gameType?: string
+) {
+  const existingGln = await prisma.game_league_nodes.findFirst({
+    where: { game_id: gameId, league_node_id: resolvedNodeSeason.nodeSeasonId },
+  });
+  if (!existingGln) {
+    await prisma.game_league_nodes.create({
+      data: {
+        game_id: gameId,
+        league_node_id: resolvedNodeSeason.nodeSeasonId,
+        is_primary: true,
+      },
+    });
+  }
+
+  const existingGsi = await prisma.game_standings_inclusions.findFirst({
+    where: { game_id: gameId, league_node_id: resolvedNodeSeason.leagueNodeId },
+  });
+  if (!existingGsi) {
+    await prisma.game_standings_inclusions.create({
+      data: {
+        game_id: gameId,
+        league_node_id: resolvedNodeSeason.leagueNodeId,
+        counts_for_standings: gameType !== "friendly",
+      },
+    });
+  }
+
+  const homeEnrollment = await prisma.team_league_enrollments.findFirst({
+    where: { team_season_id: homeTeamSeasonId, league_node_season_id: resolvedNodeSeason.nodeSeasonId },
+  });
+  if (!homeEnrollment) {
+    await prisma.team_league_enrollments.create({
+      data: { team_season_id: homeTeamSeasonId, league_node_season_id: resolvedNodeSeason.nodeSeasonId, is_active: true },
+    });
+  }
+
+  const awayEnrollment = await prisma.team_league_enrollments.findFirst({
+    where: { team_season_id: awayTeamSeasonId, league_node_season_id: resolvedNodeSeason.nodeSeasonId },
+  });
+  if (!awayEnrollment) {
+    await prisma.team_league_enrollments.create({
+      data: { team_season_id: awayTeamSeasonId, league_node_season_id: resolvedNodeSeason.nodeSeasonId, is_active: true },
+    });
+  }
+}
+
 /**
  * Batch import schedule fixtures with deduplication & auto-resolving teams/venues
  */
@@ -237,6 +396,7 @@ export async function batchImportSchedule(
   }
 
   let gamesCreated = 0;
+  let gamesUpdated = 0;
   let gamesSkipped = 0;
 
   for (const rec of records) {
@@ -307,13 +467,27 @@ export async function batchImportSchedule(
       }
 
       if (!homeClub && homeClubName && homeClubName.trim()) {
+        const hc = homeClubName.trim();
         homeClub = await prisma.clubs.findFirst({
-          where: { name: { equals: homeClubName.trim() } },
+          where: {
+            OR: [
+              { name: { equals: hc } },
+              { abbreviation: { equals: hc } },
+              ...(hc.toLowerCase().startsWith("wny") ? [{ abbreviation: { equals: "WNY" } }] : []),
+            ],
+          },
         });
       }
       if (!homeClub && rec.homeClubName && rec.homeClubName.trim()) {
+        const rhc = rec.homeClubName.trim();
         homeClub = await prisma.clubs.findFirst({
-          where: { name: { equals: rec.homeClubName.trim() } },
+          where: {
+            OR: [
+              { name: { equals: rhc } },
+              { abbreviation: { equals: rhc } },
+              ...(rhc.toLowerCase().startsWith("wny") ? [{ abbreviation: { equals: "WNY" } }] : []),
+            ],
+          },
         });
       }
       if (!homeClub) {
@@ -341,11 +515,16 @@ export async function batchImportSchedule(
       }
 
       if (!homeTeam && homeClub) {
+        const candidateHomeNames = Array.from(new Set([
+          homeTeamName.trim(),
+          normalizeTeamName(homeTeamName),
+          ...(homeTeamName.toLowerCase().includes("wny") ? ["WNY ECNL RL G2013/14", "WNY Flash ECNL RL G2013/14"] : []),
+        ]));
         if (rec.gender) {
           homeTeam = await prisma.teams.findFirst({
             where: {
               club_id: homeClub.id,
-              team_name: { equals: homeTeamName.trim() },
+              team_name: { in: candidateHomeNames },
               gender: genderEnum,
             },
           });
@@ -354,8 +533,14 @@ export async function batchImportSchedule(
           homeTeam = await prisma.teams.findFirst({
             where: {
               club_id: homeClub.id,
-              team_name: { equals: homeTeamName.trim() },
+              team_name: { in: candidateHomeNames },
             },
+          });
+        }
+        if (homeTeam && homeTeam.team_name === "WNY Flash ECNL RL G2013/14") {
+          homeTeam = await prisma.teams.update({
+            where: { id: homeTeam.id },
+            data: { team_name: "WNY ECNL RL G2013/14" },
           });
         }
       }
@@ -406,13 +591,27 @@ export async function batchImportSchedule(
       }
 
       if (!awayClub && awayClubName && awayClubName.trim()) {
+        const ac = awayClubName.trim();
         awayClub = await prisma.clubs.findFirst({
-          where: { name: { equals: awayClubName.trim() } },
+          where: {
+            OR: [
+              { name: { equals: ac } },
+              { abbreviation: { equals: ac } },
+              ...(ac.toLowerCase().startsWith("wny") ? [{ abbreviation: { equals: "WNY" } }] : []),
+            ],
+          },
         });
       }
       if (!awayClub && rec.awayClubName && rec.awayClubName.trim()) {
+        const rac = rec.awayClubName.trim();
         awayClub = await prisma.clubs.findFirst({
-          where: { name: { equals: rec.awayClubName.trim() } },
+          where: {
+            OR: [
+              { name: { equals: rac } },
+              { abbreviation: { equals: rac } },
+              ...(rac.toLowerCase().startsWith("wny") ? [{ abbreviation: { equals: "WNY" } }] : []),
+            ],
+          },
         });
       }
       if (!awayClub) {
@@ -440,11 +639,16 @@ export async function batchImportSchedule(
       }
 
       if (!awayTeam && awayClub) {
+        const candidateAwayNames = Array.from(new Set([
+          awayTeamName.trim(),
+          normalizeTeamName(awayTeamName),
+          ...(awayTeamName.toLowerCase().includes("wny") ? ["WNY ECNL RL G2013/14", "WNY Flash ECNL RL G2013/14"] : []),
+        ]));
         if (rec.gender) {
           awayTeam = await prisma.teams.findFirst({
             where: {
               club_id: awayClub.id,
-              team_name: { equals: awayTeamName.trim() },
+              team_name: { in: candidateAwayNames },
               gender: genderEnum,
             },
           });
@@ -453,8 +657,14 @@ export async function batchImportSchedule(
           awayTeam = await prisma.teams.findFirst({
             where: {
               club_id: awayClub.id,
-              team_name: { equals: awayTeamName.trim() },
+              team_name: { in: candidateAwayNames },
             },
+          });
+        }
+        if (awayTeam && awayTeam.team_name === "WNY Flash ECNL RL G2013/14") {
+          awayTeam = await prisma.teams.update({
+            where: { id: awayTeam.id },
+            data: { team_name: "WNY ECNL RL G2013/14" },
           });
         }
       }
@@ -564,22 +774,23 @@ export async function batchImportSchedule(
     // 4. Format start and end date & times
     const { startDate, startTime, endDate, endTime } = parseGameDatesAndTimes(rec.startDate, rec.startTime);
 
-    // 5. Check if game already exists (deduplication)
-    const existingGame = await prisma.games.findFirst({
-      where: {
-        season_id: seasonId,
-        start_date: startDate,
-        home_team_season_id: homeTeamSeason.id,
-        away_team_season_id: awayTeamSeason.id,
-        start_time: startTime,
-        location_id: locationId,
-        sublocation_id: sublocationId,
-      },
-    });
+    // Parse scores and match status
+    const rawHScore = rec.homeScore !== undefined && rec.homeScore !== null && rec.homeScore !== "" ? Number(rec.homeScore) : null;
+    const rawAScore = rec.awayScore !== undefined && rec.awayScore !== null && rec.awayScore !== "" ? Number(rec.awayScore) : null;
+    const hasScores = rawHScore !== null && !isNaN(rawHScore) && rawAScore !== null && !isNaN(rawAScore);
+    const parsedHScore = hasScores ? rawHScore : null;
+    const parsedAScore = hasScores ? rawAScore : null;
 
-    if (existingGame) {
-      gamesSkipped++;
-      continue;
+    let resolvedStatus: "scheduled" | "completed" | "in_progress" | "cancelled" | "postponed" = "scheduled";
+    const rawStat = (rec.status || "").toLowerCase().trim();
+    if (hasScores || rawStat.includes("box") || rawStat.includes("final") || rawStat.includes("comp")) {
+      resolvedStatus = "completed";
+    } else if (rawStat.includes("cancel")) {
+      resolvedStatus = "cancelled";
+    } else if (rawStat.includes("postpone")) {
+      resolvedStatus = "postponed";
+    } else if (rawStat.includes("live") || rawStat.includes("progress")) {
+      resolvedStatus = "in_progress";
     }
 
     // Determine default game type
@@ -595,7 +806,7 @@ export async function batchImportSchedule(
       notes = `Playoff Matchup: ${hLabel} vs ${aLabel}`;
     }
 
-    // 6. Attach to league node if specified OR auto-deduce hierarchy if leagueId provided
+    // Attach to league node if specified OR auto-deduce hierarchy if leagueId provided
     let targetNodeSeasonId = rec.leagueNodeId;
     if (!targetNodeSeasonId && rec.leagueId && (rec.divisionName || rec.homeTeamName)) {
       try {
@@ -615,6 +826,101 @@ export async function batchImportSchedule(
     let resolvedNodeSeason: { leagueNodeId: number; nodeSeasonId: number } | null = null;
     if (targetNodeSeasonId) {
       resolvedNodeSeason = await ensureLeagueNodeSeason(targetNodeSeasonId, seasonId);
+    }
+
+    // 5. Candidate Check (Deduplication & Intelligent Updating)
+    let candidateGame: any = null;
+    if (startTime) {
+      candidateGame = await prisma.games.findFirst({
+        where: {
+          season_id: seasonId,
+          start_date: startDate,
+          start_time: startTime,
+          OR: [
+            { home_team_season_id: homeTeamSeason.id, away_team_season_id: awayTeamSeason.id },
+            { home_team_season_id: awayTeamSeason.id, away_team_season_id: homeTeamSeason.id },
+          ],
+        },
+      });
+    }
+
+    if (!candidateGame) {
+      candidateGame = await prisma.games.findFirst({
+        where: {
+          season_id: seasonId,
+          start_date: startDate,
+          OR: [
+            { home_team_season_id: homeTeamSeason.id, away_team_season_id: awayTeamSeason.id },
+            { home_team_season_id: awayTeamSeason.id, away_team_season_id: homeTeamSeason.id },
+          ],
+        },
+      });
+    }
+
+    if (candidateGame) {
+      const isFlipped = candidateGame.home_team_season_id === awayTeamSeason.id;
+      const updateData: any = {};
+      let needsUpdate = false;
+
+      // Handle scores update if scores are provided
+      if (hasScores && parsedHScore !== null && parsedAScore !== null) {
+        const targetHScore = isFlipped ? parsedAScore : parsedHScore;
+        const targetAScore = isFlipped ? parsedHScore : parsedAScore;
+        const currentScores = await getGameScore(candidateGame.id, candidateGame.home_team_season_id);
+
+        if (!currentScores || currentScores.homeScore !== targetHScore || currentScores.awayScore !== targetAScore || candidateGame.status !== "completed") {
+          await applyGameScore(candidateGame.id, candidateGame.home_team_season_id, candidateGame.away_team_season_id, targetHScore, targetAScore);
+          needsUpdate = true;
+        }
+      } else if (resolvedStatus !== "scheduled" && candidateGame.status !== resolvedStatus) {
+        updateData.status = resolvedStatus;
+        needsUpdate = true;
+      }
+
+      if (locationId && candidateGame.location_id !== locationId) {
+        updateData.location_id = locationId;
+        needsUpdate = true;
+      }
+      if (sublocationId && candidateGame.sublocation_id !== sublocationId) {
+        updateData.sublocation_id = sublocationId;
+        needsUpdate = true;
+      }
+      const isIncomingMidnightPlaceholder =
+        Boolean(startTime) &&
+        startTime!.getUTCHours() === 0 &&
+        startTime!.getUTCMinutes() === 0 &&
+        Boolean(candidateGame.start_time) &&
+        (candidateGame.start_time.getUTCHours() !== 0 || candidateGame.start_time.getUTCMinutes() !== 0);
+
+      if (
+        startTime &&
+        !isIncomingMidnightPlaceholder &&
+        (!candidateGame.start_time || candidateGame.start_time.toISOString() !== startTime.toISOString())
+      ) {
+        updateData.start_time = startTime;
+        updateData.end_time = endTime;
+        needsUpdate = true;
+      }
+
+      if (Object.keys(updateData).length > 0) {
+        await prisma.games.update({
+          where: { id: candidateGame.id },
+          data: updateData,
+        });
+        needsUpdate = true;
+      }
+
+      if (needsUpdate) {
+        gamesUpdated++;
+      } else {
+        gamesSkipped++;
+      }
+
+      if (resolvedNodeSeason) {
+        await attachGameLeagueNodesAndEnrollments(candidateGame.id, resolvedNodeSeason, homeTeamSeason.id, awayTeamSeason.id, rec.gameType);
+      }
+
+      continue;
     }
 
     // Resolve hierarchical match settings (e.g. 9v9 30m halves for U11/U12 or NFHS for HS)
@@ -650,7 +956,7 @@ export async function batchImportSchedule(
     parsedNotes = { ...parsedNotes, ...matchSettings };
     const finalNotesStr = JSON.stringify(parsedNotes);
 
-    // 7. Create game with resolved settings
+    // 6. Create game with resolved settings
     const game = await prisma.games.create({
       data: {
         season_id: seasonId,
@@ -669,66 +975,28 @@ export async function batchImportSchedule(
         ot_duration: matchSettings.overtimeDuration,
         so_if_tied: matchSettings.hasShootout,
         notes: finalNotesStr,
-        status: "scheduled",
+        status: resolvedStatus,
       },
     });
 
     gamesCreated++;
 
-    if (resolvedNodeSeason) {
-      const existingGln = await prisma.game_league_nodes.findFirst({
-        where: { game_id: game.id, league_node_id: resolvedNodeSeason.nodeSeasonId },
-      });
-      if (!existingGln) {
-        await prisma.game_league_nodes.create({
-          data: {
-            game_id: game.id,
-            league_node_id: resolvedNodeSeason.nodeSeasonId,
-            is_primary: true,
-          },
-        });
-      }
-
-      const existingGsi = await prisma.game_standings_inclusions.findFirst({
-        where: { game_id: game.id, league_node_id: resolvedNodeSeason.leagueNodeId },
-      });
-      if (!existingGsi) {
-        await prisma.game_standings_inclusions.create({
-          data: {
-            game_id: game.id,
-            league_node_id: resolvedNodeSeason.leagueNodeId,
-            counts_for_standings: rec.gameType !== "friendly",
-          },
-        });
-      }
-
-        // Auto-enroll Home and Away teams into Team League Enrollments
-        const homeEnrollment = await prisma.team_league_enrollments.findFirst({
-          where: { team_season_id: homeTeamSeason.id, league_node_season_id: resolvedNodeSeason.nodeSeasonId },
-        });
-        if (!homeEnrollment) {
-          await prisma.team_league_enrollments.create({
-            data: { team_season_id: homeTeamSeason.id, league_node_season_id: resolvedNodeSeason.nodeSeasonId, is_active: true },
-          });
-        }
-
-        const awayEnrollment = await prisma.team_league_enrollments.findFirst({
-          where: { team_season_id: awayTeamSeason.id, league_node_season_id: resolvedNodeSeason.nodeSeasonId },
-        });
-        if (!awayEnrollment) {
-          await prisma.team_league_enrollments.create({
-            data: { team_season_id: awayTeamSeason.id, league_node_season_id: resolvedNodeSeason.nodeSeasonId, is_active: true },
-          });
-        }
-      }
+    // Add score events if score provided on creation
+    if (hasScores && parsedHScore !== null && parsedAScore !== null) {
+      await applyGameScore(game.id, homeTeamSeason.id, awayTeamSeason.id, parsedHScore, parsedAScore);
     }
+
+    if (resolvedNodeSeason) {
+      await attachGameLeagueNodesAndEnrollments(game.id, resolvedNodeSeason, homeTeamSeason.id, awayTeamSeason.id, rec.gameType);
+    }
+  }
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/scores");
 
   return {
     success: true,
-    summary: `Schedule import complete. Created ${gamesCreated} new matches (${gamesSkipped} existing matches skipped as duplicates).`,
+    summary: `Schedule import complete. Created ${gamesCreated} new matches, updated ${gamesUpdated} matches (${gamesSkipped} existing matches skipped as unchanged duplicates).`,
   };
 }
 

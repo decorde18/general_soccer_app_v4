@@ -1,3 +1,514 @@
+### [2026-11-13 10:52] Walk Full Ancestor Hierarchy & Inclusions for Division Standings & League Games
+- **Type**: Bug Fix
+- **Summary**:
+  - Updated `getTeamSeasonRecords` in `src/lib/data/queries.ts` to walk the full `parent_id` ancestor chain up to the root league/conference node (not just one parent level up), ensuring games assigned at the league/conference/gender level are always counted for teams enrolled in leaf divisions.
+  - Updated `getGames` in `src/lib/data/queries.ts` so `leagueId` filtering matches games attached via either `game_league_nodes` or `game_standings_inclusions` (`counts_for_standings: true`).
+- **Modified Files**:
+  - src/lib/data/queries.ts
+  - updates.md
+
+### [2026-11-13 10:42] Include Cross-Division Sibling Games in Division Standings GP
+- **Type**: Bug Fix
+- **Summary**:
+  - Updated `getTeamSeasonRecords` in `src/lib/data/queries.ts` so when querying a leaf division node (e.g. `GU13 - SOUTH`), sibling division nodes sharing the same `parent_id` (e.g. `GU13 - NORTH`) are included in `targetNodeIds` / `targetNodeSeasonIds` for fetching completed games.
+  - Because `otherDivisionEnrolledTeamIds` still excludes sibling division teams from being added to the division's standings table, this ensures cross-division matches tagged to either division are accurately reflected in each enrolled team's `GP`, `W/L/D`, `GF/GA`, and `Pts` without mixing North and South teams into the same division table.
+- **Modified Files**:
+  - src/lib/data/queries.ts
+  - updates.md
+
+### [2026-11-13 09:46] Dynamic Qualification Cutoff Line in League Standings
+- **Type**: Bug Fix
+- **Summary**:
+  - Replaced the hardcoded `Top 2 Advance to Postseason / Playoff Berth` cutoff divider row in `LeaguePageClient.tsx` with a dynamic cutoff line driven by `activeRuleset.advancementZones[0]` or `activeRuleset.directQualifiersPerGroup` (so configuring 1, 2, N, or 0 qualifiers immediately moves/updates or hides the cutoff line to match the configured advancement criteria), and updated its `colSpan` to `11` (when projections are hidden) to match the `GR` column.
+- **Modified Files**:
+  - src/components/league/LeaguePageClient.tsx
+  - updates.md
+
+### [2026-11-12 16:15] Exclude Cancelled/Postponed Games from GR & Guard Schedule Import Placeholder Times
+- **Type**: Bug Fix
+- **Summary**:
+  - **Games Remaining (GR) Status Filtering (`standingsProjector.ts`, `leagues/[leagueId]/page.tsx`)**:
+    - Restricted `unplayedMatches` and `calculateStandingsProjections` remaining-game counts to `scheduled` and `in_progress` matches so `cancelled` and `postponed` matches are never counted in `GR`.
+    - Added unit test in `standingsProjector.test.ts` verifying `cancelled` and `postponed` matches are excluded from `gamesRemaining`.
+  - **Schedule Importer Placeholder Time Guard (`import-actions.ts`)**:
+    - Guarded `batchImportSchedule` candidate updates so a `12:00 AM` (`00:00:00`) `Game Preview` placeholder row never overwrites an existing non-midnight kickoff time on a matched game.
+- **Modified Files**:
+  - src/lib/standings/standingsProjector.ts
+  - src/lib/standings/__tests__/standingsProjector.test.ts
+  - src/app/(mainAppLayout)/leagues/[leagueId]/page.tsx
+  - src/lib/actions/import-actions.ts
+  - updates.md
+
+### [2026-11-12 16:05] Standings GR Column, Clinch-Only ADV Badge, Age/Gender Hierarchy Filters & Age-Scoped Combined View
+- **Type**: Feature / Bug Fix
+- **Summary**:
+  - **Games Remaining (GR) Always Visible (LeaguePageClient.tsx)**:
+    - Added the `GR` (Games Remaining) column directly next to `GP` in both the standard Division Standings tables and the Combined Conference Standings tables so it is always visible without toggling projections.
+  - **Clinch-Only ADV Badge & Seeding Clarity (LeaguePageClient.tsx)**:
+    - Kept the playoff qualification line/row border highlights, but gated the `ADV` icon/badge so it only renders when a team has mathematically clinched a postseason berth (`c-div` or `c-playoff`).
+    - Updated the Combined Standings seeding column to clearly distinguish current leaders (`Div Leader (#1)`, `Wildcard Spot #X`) from teams that have mathematically clinched (`✓ Clinched Div`, `✓ Clinched Berth`).
+  - **Full Hierarchy Path Filtering & U14 Opponent Inclusion (queries.ts, leagues/[leagueId]/page.tsx, LeaguePageClient.tsx)**:
+    - Updated `getLeagueNodeSeasons` in `queries.ts` to resolve `fullPath` (e.g. `Girls > U13 > South` vs `Girls > U14 > South`) from ancestor `league_nodes`.
+    - Updated `LeaguePageClient` age group extraction (`extractAgeGroup`), `availableAges`, gender filtering, division dropdown options, and section headers to use `fullPath`, fixing the Age dropdown so specific ages (`U13`, `U14`, etc.) populate and filter accurately.
+    - Updated `getTeamSeasonRecords` in `queries.ts` so when a division's games are tagged to the parent conference node and an enrolled team (e.g. TSC U14) plays an opponent not enrolled in any sibling division (`!otherDivisionEnrolledTeamIds.has(...)`), that opponent is included in the division's standings.
+  - **Age-Scoped Combined Standings (LeaguePageClient.tsx)**:
+    - Refactored Combined / Overall Standings into `combinedAgeGroups`, grouping divisions strictly by age group (e.g. U13 Combined vs U14 Combined) so different age groups are never merged into the same table.
+  - **Verification**:
+    - Passed `npx tsc --noEmit` with 0 errors.
+    - Passed all 39 test suites (175 tests) via `npx vitest run`.
+- **Modified Files**:
+  - src/lib/data/queries.ts
+  - src/app/(mainAppLayout)/leagues/[leagueId]/page.tsx
+  - src/components/league/LeaguePageClient.tsx
+  - updates.md
+
+### [2026-11-12 15:55] Fix League Standings Game Scoping, Un-enrolled U14 Opponents & StandingsRulesModal Trigger
+- **Type**: Bug Fix
+- **Summary**:
+  - **Fixed Cross-Competition Game Bleed in League Standings (queries.ts)**:
+    - Resolved issue where TSC U13 showed 18 games played by removing un-scoped `home_team_season_id` / `away_team_season_id` conditions from the `getTeamSeasonRecords` Prisma `where` clause so non-league games (tournaments, friendlies) are never fetched.
+    - Filtered `engineGames` passed to `calculateStandings` using `eligibleGameIds` so only games verified by `game_standings_inclusions` and division/conference rules are counted.
+  - **Included Direct Division Opponents for Single Divisions like U14 (queries.ts)**:
+    - Added `otherDivisionEnrolledTeamIds` check in `getTeamSeasonRecords` (for the same league and season).
+    - When a game is directly tagged to the exact division (`isTaggedToExactDivision`), participating teams not enrolled in another sibling division of the same league are now included in that division's standings, ensuring U14 opponents appear even if not manually pre-enrolled, while sibling division teams (e.g. North vs South) remain strictly isolated.
+  - **Wired StandingsRulesModal & Dynamic Qualification Legend (LeaguePageClient.tsx)**:
+    - Rendered `<StandingsRulesModal />` in `LeaguePageClient.tsx` so clicking **"Configure Rules & Advancement"** or **"Standings & Tiebreakers"** opens the modal to edit tiebreakers, point systems, and advancement spots.
+    - Passed `activeRuleset` and `playoffSpots` (`directQualifiersPerGroup`) to `calculateStandingsProjections`.
+    - Replaced hardcoded `"Playoff Qualification (Top 2)"` legend label with the dynamic configured advancement zone name or `Playoff Qualification (Top N)`.
+  - **Verification**:
+    - Passed `npx tsc --noEmit` with 0 errors.
+    - Passed all 39 test suites (175 tests) via `npx vitest run`.
+- **Modified Files**:
+  - src/lib/data/queries.ts
+  - src/components/league/LeaguePageClient.tsx
+  - updates.md
+
+### [2026-11-12 15:50] Strict Division Team Isolation & Combined Conference Standings View
+- **Type**: Bug Fix / Feature
+- **Summary**:
+  - **Division Integrity & Strict Team Isolation (queries.ts, leagues/[leagueId]/page.tsx)**:
+    - Fixed division enrollment bleed where sibling subnodes (North & South) and different age groups (e.g. U14 into U13) were erroneously grouped into each division's standings table.
+    - In `getTeamSeasonRecords` (`queries.ts`), leaf division nodes now strictly scope team enrollments to that exact division node season (`where: { league_node_season_id: leagueNodeSeasonId, is_active: true }`). Only parent container nodes aggregate enrollments across their children.
+    - Sibling division nodes are excluded from `targetNodeSeasonIds` and `targetNodeIds` for leaf divisions.
+    - Restored `getLeagueNodeSeasons(idNumber, activeSeasonId, true)` (leafOnly) in `leagues/[leagueId]/page.tsx` so intermediate container nodes are not rendered as division cards.
+    - Division standings now display exclusively the teams enrolled in that division (South has only South teams, North has only North teams, U14 has only U14 teams).
+  - **Overall / Combined Conference Standings View (LeaguePageClient.tsx)**:
+    - Added a `viewMode` toggle (`[By Division] | [Overall / Combined Table]`) in the standings toolbar header, allowing instant switching between individual division cards and an overall conference table.
+    - Added `"Combined / Overall Standings"` option directly into the Division filter dropdown.
+    - In the Combined Conference Standings table:
+      - All teams across divisions are ranked together by Points, Points Per Game (PPG), Goal Differential, Goals For, and Wins.
+      - Displays each team's division in a clean tag badge (e.g. `South`, `North`).
+      - Identifies and badges division winners (`🏆 Div Winner (#1)`) for the top team in each division.
+      - Identifies and badges wildcard contenders (`⭐ Wildcard (#X)`) for the next-best teams regardless of division to facilitate advancement tracking.
+      - Displays PPG and projections (GR, Max Pts).
+  - **Verification**:
+    - Updated `leagueNodeHierarchy.test.ts` to assert that leaf division queries strictly isolate team enrollments to that division (`[501]`) and exclude sibling subnodes (`52`).
+    - Passed all 39 test suites (175 tests) with 100% success rate and zero TypeScript compilation errors (`npx tsc --noEmit`).
+- **Modified Files**:
+  - src/lib/data/queries.ts
+  - src/app/(mainAppLayout)/leagues/[leagueId]/page.tsx
+  - src/components/league/LeaguePageClient.tsx
+  - src/lib/actions/__tests__/leagueNodeHierarchy.test.ts
+  - updates.md
+
+### [2026-11-12 09:45] Conference Standings Tree Hierarchy Resolution & Complex-Scoped Field Import Matching
+- **Type**: Bug Fix / Enhancement
+- **Summary**:
+  - **Conference vs Subnode Standings Tree Scoping (queries.ts, leagues/[leagueId]/page.tsx, game-actions.ts)**:
+    - Fixed issue where games entered at the conference level (e.g., ECNL RL Ohio Valley Conference) or across subnodes did not update conference standings or link properly across divisions.
+    - Updated `getTeamSeasonRecords` in `queries.ts`:
+      - When querying a conference parent node, target IDs now encompass the entire conference tree (parent node and all child subnodes), loading all enrolled teams across the conference.
+      - When querying a child subnode with a parent conference, target IDs include the parent conference node and sibling subnodes, preventing conference-level games from being discarded.
+      - Enforced strict separation between `targetNodeSeasonIds` (`league_node_seasons.id`) and `targetNodeIds` (`league_nodes.id`).
+    - In `leagues/[leagueId]/page.tsx`, updated `getLeagueNodeSeasons(idNumber, activeSeasonId, false)` so parent conference nodes are fetched and displayed alongside divisions instead of being filtered out by default leaf-only filtering.
+    - In `game-actions.ts`, when games are created/updated without an explicit competition node between teams belonging to different subnodes under a common conference parent, automatically associates the match with the common parent conference node.
+  - **Complex-Scoped Field/Sublocation Matching on Import (BatchImporterClient.tsx, EntityMatchingWizardModal.tsx, import-actions.ts)**:
+    - Fixed issue where sublocation matching picked fields based solely on field name without checking the complex, causing "Field 1" at Complex A to match "Field 1" at Complex B.
+    - Updated `unmatchedFields` in `BatchImporterClient.tsx` to pass `UnmatchedFieldItem` (`{ fieldName, locationName }`).
+    - Scoped the sublocation existence check in `BatchImporterClient.tsx` to match sublocations strictly under that specific location/complex.
+    - In `EntityMatchingWizardModal.tsx`, scoped Step 4 field candidate selection strictly to the complex's existing sublocations.
+    - Supported composite keys (`${venueName}:::${fieldName}`) across the wizard and `import-actions.ts` (`batchImportSchedule`), adding a database-level guard (`prisma.locations_sublocations.findFirst({ where: { id: mappedSub.matchedId, location_id: locationId } })`) to ensure fields can never be assigned across facilities.
+  - **Verification**:
+    - Added unit test in `src/lib/actions/__tests__/importEntityResolution.test.ts` verifying complex-scoped composite key sublocation resolution and facility isolation.
+    - Added unit test in `src/lib/actions/__tests__/leagueNodeHierarchy.test.ts` verifying conference hierarchy parent and child subnode resolution.
+    - Passed all 39 test suites (175 tests) and `npx tsc --noEmit` with zero errors.
+- **Modified Files**:
+  - src/lib/data/queries.ts
+  - src/app/(mainAppLayout)/leagues/[leagueId]/page.tsx
+  - src/lib/actions/game-actions.ts
+  - src/lib/actions/import-actions.ts
+  - src/components/admin/BatchImporterClient.tsx
+  - src/components/admin/importer/EntityMatchingWizardModal.tsx
+  - src/lib/actions/__tests__/importEntityResolution.test.ts
+  - src/lib/actions/__tests__/leagueNodeHierarchy.test.ts
+  - updates.md
+
+### [2026-11-10 15:50] Tournament Standings Scoping Fix, Default 3-1-0 Tiebreakers & Advancement Management
+- **Type**: Bug Fix / Feature
+- **Summary**:
+  - **Fixed Tournament Division Record Bleed (queries.ts)**:
+    - Resolved issue where 10 total matches were counted for Tophat tournament instead of the 3 matches actually played.
+    - Disentangled targetNodeSeasonIds (league_node_seasons.id) from targetNodeIds (league_nodes.id) to prevent primary key cross-table collisions in Prisma queries.
+    - Removed upward traversal into parent nodes when computing division standings, ensuring division standings only aggregate child divisions or the division itself.
+    - Enforced that non-directly tagged games are only counted if BOTH home and away teams are enrolled in that division, preventing games against outside opponents from leaking in.
+  - **Standard Default Standings Ruleset (3-1-0, H2H, GD) (standings.ts, resolveStandingsRuleset.ts)**:
+    - Configured default soccer point system: 3 points for a win, 1 point for a tie/draw, 0 for a loss.
+    - Ordered default tiebreaker pipeline: Head-to-Head Points -> Goal Differential -> Goals For -> Fewest Goals Conceded -> Total Wins -> Coin Toss.
+    - Updated resolveStandingsRuleset to use this default for both tournaments and leagues unless explicitly configured otherwise.
+  - **Standings & Tiebreaker Rules on Standings Page (LeaguePageClient.tsx, page.tsx)**:
+    - Added a "Standings & Tiebreakers" action button in the league header banner.
+    - Added an informative "Rules, Tiebreakers & Advancement" summary card on the standings page displaying point values, tiebreaker order, and advancing criteria.
+    - Integrated StandingsRulesModal directly into the standings page allowing admins to configure rules, tiebreaker priority, and advancement spots.
+  - **Advancement & Playoff Qualification Management (StandingsRulesModal.tsx, LeaguePageClient.tsx)**:
+    - Added a dedicated "Advancement & Playoff Qualification" section in StandingsRulesModal to manage how many teams advance (directQualifiersPerGroup) and configure custom advancement zones (e.g. Finals, Playoff Berth, 3rd Place match, Relegation).
+    - Added visual indicators ("ADV" pill, emerald left border, and zone colors) to advancing teams in the standings tables.
+    - Added an Advancement Legend below each division standings table.
+  - **Verification**:
+    - Added unit tests in src/lib/standings/__tests__/standingsRulesetDefaults.test.ts verifying default ruleset attributes, tiebreaker order, and fallback resolution.
+    - Passed all 39 test suites (173 tests) with 100% success rate and zero TypeScript compilation errors.
+- **Modified Files**:
+  - src/lib/data/queries.ts
+  - src/lib/types/standings.ts
+  - src/lib/standings/resolveStandingsRuleset.ts
+  - src/components/admin/StandingsRulesModal.tsx
+  - src/app/(mainAppLayout)/leagues/[leagueId]/page.tsx
+  - src/components/league/LeaguePageClient.tsx
+  - src/lib/standings/__tests__/standingsRulesetDefaults.test.ts
+  - updates.md
+
+### [2026-11-10 14:30] Standings Query Filter Sync & Team Competition-Specific Record Fix
+- **Type**: Bug Fix / Feature
+- **Summary**:
+  - **Standings Query String Filter Synchronization (LeaguePageClient.tsx, TeamCompetitions.tsx)**:
+    - Upgraded LeaguePageClient to support URL search params (divisionId, nodeId, gender, age, q, and teamSeasonId).
+    - Added a Division filter dropdown to the filter toolbar alongside Search, Gender, and Age selectors.
+    - Added highlighting for the selected team row (teamSeasonId) with accent border, subtle background tint, and a "Selected Team" badge.
+    - Updated TeamCompetitions.tsx competition cards to link directly to /leagues/[leagueId]?divisionId=[id]&nodeId=[id]&teamSeasonId=[id], automatically scoping standings to the relevant division and highlighting the team upon arrival.
+  - **Competition-Specific Record Calculation (page.tsx, queries.ts)**:
+    - Fixed getTeamSeasonRecords in queries.ts where querying with both leagueNodeSeasonId and teamSeasonId inappropriately joined conditions using OR, causing out-of-division games to bleed into division counts. Structured conditions using AND.
+    - In src/app/(mainAppLayout)/teams/[teamSeasonId]/page.tsx, updated the loader to fetch the full division standings via getTeamSeasonRecords(link.leagueNodeSeasonId). Extracted the team's record within that division and computed their true division rank/position (findIndex + 1) rather than computing from a single-record subset.
+  - **Verification**:
+    - Added unit test in src/components/team/__tests__/TeamCompetitions.test.tsx verifying card rendering and query string generation.
+    - Verified all 38 test suites (170 tests) pass with 100% success rate and zero TypeScript compilation errors.
+- **Modified Files**:
+  - src/lib/data/queries.ts
+  - src/app/(mainAppLayout)/teams/[teamSeasonId]/page.tsx
+  - src/components/team/TeamCompetitions.tsx
+  - src/app/(mainAppLayout)/leagues/[leagueId]/page.tsx
+  - src/components/league/LeaguePageClient.tsx
+  - src/components/team/__tests__/TeamCompetitions.test.tsx
+  - updates.md
+
+### [2026-11-10 11:55] Extensible Multi-Domain Architecture (Youth Club, High School, College, Professional, International, Amateur)
+- **Type**: Feature / Architecture
+- **Summary**:
+  - **Universal Domain & Organization Taxonomy (`organization.ts`)**:
+    - Created typed domain configuration supporting `club` (Youth Club/Academy), `high_school` (Interscholastic), `college` (Intercollegiate/University), `professional` (Professional Domestic), `international` (National Teams/FIFA World Cup), and `amateur` (Adult Rec/Semi-Pro).
+    - Built `normalizeOrganizationType` with comprehensive alias parsing (e.g. `fifa`, `world_cup`, `ncaa`, `mls`, `upsl`, `nfhs`, `hs`).
+    - Added `matchesOrganizationType` helper for domain-scoped filtering with fallback matching.
+  - **Global Mode State Store (`appModeStore.ts`)**:
+    - Built `useAppModeStore` Zustand store synchronizing active domain selection across local storage keys (`soccer_sidepanel_club_type` and `leagues_selected_program_type`).
+  - **Navigation & Sidebar Scoping (`NavBar.tsx`, `ClubTypeSelector.tsx`, `TeamSelector.tsx`)**:
+    - Upgraded `ClubTypeSelector` to provide all organization modes.
+    - Updated `NavBar` and `TeamSelector` to reactively filter accessible clubs, seasons, and teams to the active domain mode.
+  - **Leagues & Structure Explorer Expansion (`LeaguesStructureClient.tsx`)**:
+    - Expanded `getLeagueProgramTypes` to categorize leagues into international (World Cup, Euros), professional (MLS, EPL, NWSL), college (NCAA), high school, and youth club.
+    - Updated league creation modal to allow assigning any organization type or `all` for open tournaments.
+  - **Match Scheduler & Cross-Domain Friendly Support (`GameSchedulerModal.tsx`, `game-actions.ts`)**:
+    - Scoped primary team dropdown to the active domain mode.
+    - Scoped opponent club search to the active domain by default.
+    - Added `[ ] Allow cross-domain opponent` toggle in the opponent selection panel to easily schedule inter-domain friendlies (e.g. Club vs High School or College vs Pro exhibition) without polluting regular competition structures.
+  - **Verification**:
+    - Added unit test suite in `src/lib/types/__tests__/organization.test.ts` (100% pass).
+    - Passed all 37 test suites (169 unit tests) with 0 failures and `npx tsc --noEmit` with 0 errors.
+- **Modified Files**:
+  - `src/lib/types/organization.ts`
+  - `src/lib/types/__tests__/organization.test.ts`
+  - `src/stores/appModeStore.ts`
+  - `src/components/layout/ClubTypeSelector.tsx`
+  - `src/components/layout/NavBar.tsx`
+  - `src/components/layout/TeamSelector.tsx`
+  - `src/components/admin/LeaguesStructureClient.tsx`
+  - `src/components/admin/ClubsDashboardClient.tsx`
+  - `src/lib/entities/configs/club.config.ts`
+  - `src/lib/validations/schemas.ts`
+  - `src/lib/actions/club-actions.ts`
+  - `src/lib/actions/game-actions.ts`
+  - `src/components/dashboard/GameSchedulerModal.tsx`
+  - `src/app/(mainAppLayout)/page.tsx`
+  - `src/lib/data/queries.ts`
+  - `updates.md`
+
+### [2026-11-10 09:45] Fix PK Goal Event Persistence & Optimize Game Scheduler Modal UX
+- **Type**: Bug Fix / UX Optimization
+- **Summary**:
+  - **Penalty Kick Goal Event Persistence (`MajorEventModal.tsx`, `gameStore.ts`, `offlineSync.ts`)**:
+    - Resolved critical issue where penalty kick goals were not persisted to `game_events_goals` due to a foreign key constraint violation caused by attempting to create the goal event before `game_events_major` existed.
+    - Reordered submission flow: `game_events_major` is created first (`event_type: "penalty"`), followed by `game_events_goals` with `major_event_id: Number(majorRes.id)` and `goal_types: JSON.stringify(["penalty_kick"])`, then `game_events_penalties` linking `goal_id`.
+    - Added `replacePenaltyEvent` and `removePenaltyEvent` to Zustand `useGameStore`, ensuring optimistic IDs (`temp_pk_...`, `temp_major_...`, `temp_goal_...`) are properly synced with real database IDs in memory and local storage cache.
+    - Updated offline synchronization in `offlineSync.ts` to queue and flush penalty kicks with linked goal events.
+    - Added automated unit tests in `src/stores/__tests__/penaltyKickGoal.test.ts` (100% pass).
+  - **Game Scheduler Modal Performance & UX Optimization (`game-actions.ts`, `GameSchedulerModal.tsx`)**:
+    - Eliminated inordinate loading delay in `getSchedulerOptions()` by replacing heavy 5-level recursive self-referential Prisma joins on `league_nodes` with a flat query, in-memory `nodeMap` hierarchy traversal (`buildHierarchyTitleWithMap`), and Set-based terminal node detection (`parentIds.has(node.id)`).
+    - Reduced `team_seasons` and `team_league_enrollments` payloads by selecting only necessary fields.
+    - Parallelized `getSchedulerOptions()` and `getVenueOptions()` with `Promise.all`.
+    - Added a prominent centered loading spinner overlay in `GameSchedulerModal` with informative status text while teams and venues load.
+    - Disabled all footer actions (`Cancel`, `Back`, `Next Step`, `Schedule Match`) and displayed an inline spinner with "Loading Teams..." while options are loading, preventing accidental submissions or interaction with unpopulated forms.
+- **Modified Files**:
+  - `src/components/game/live/MajorEventModal.tsx`
+  - `src/stores/gameStore.ts`
+  - `src/lib/offline/offlineSync.ts`
+  - `src/lib/actions/game-actions.ts`
+  - `src/components/dashboard/GameSchedulerModal.tsx`
+  - `src/stores/__tests__/penaltyKickGoal.test.ts`
+  - `updates.md`
+
+### [2026-11-06 11:38] Step 37: Postseason Advancement, Playoff Seeding & Multi-Pool Qualification Engine
+- **Type**: Feature / Playoff Seeding & Tournaments
+- **Summary**:
+  - **Qualification & Seeding Ruleset Schema (`qualification.ts`)**:
+    - Created typed data structures for postseason advancement structures: `AdvancementZone`, `WildcardRuleConfig`, `PlayoffRuleset`, and presets (`TOP_2_ADVANCE_CROSSOVER`, `TOP_1_PLUS_WILDCARD`, `GOLD_AND_SILVER_FLIGHTS`).
+    - Configured normalization rules for uneven group counts: FIFA/UEFA standard `DROP_LOWEST_TEAM_RESULTS` and `POINTS_PER_GAME`.
+    - Defined cross-group tiebreaking order (`GROUP_RANK`, `POINTS_PER_GAME`, `TOTAL_POINTS`, `GOAL_DIFFERENTIAL`, `GOALS_FOR`, `FEWEST_GOALS_AGAINST`, `DISCIPLINARY`).
+  - **Multi-Group Qualification Engine (`qualificationEngine.ts`)**:
+    - Implemented `evaluateMultiGroupQualification` evaluating direct group advancement, wildcard candidate pools, consolation flights, and relegation lines.
+    - Automated bracket crossover seeding and placeholder resolution (supporting patterns like `Group A #1`, `1st Group B`, `Wildcard #1`, `Seed #1`).
+  - **Knockout Bracket Actions & Admin Seeding Preview (`league-actions.ts`, `TournamentScheduleView.tsx`)**:
+    - Added `previewKnockoutPlaceholders` server action computing qualification previews across all group/pool nodes.
+    - Upgraded `resolveKnockoutPlaceholders` to seamlessly seed knockout slots using the qualification engine.
+    - Built **Playoff Seeding & Advancement Preview** modal in `TournamentScheduleView.tsx` with one-click `[Apply Seedings to Schedule]`.
+  - **Public Standings Qualification Cutoff Indicators (`LeaguePageClient.tsx`)**:
+    - Added visual qualification cutoff dividing lines on standings tables (highlighting Top 2 advancement to postseason/playoffs).
+    - Added clean status legend below standings tables for qualification zones, clinched titles, eliminations, and tiebreaker badges.
+  - **Verification**:
+    - Built comprehensive unit test suite in `qualificationEngine.test.ts` (100% pass).
+    - Verified full test suite across 35 test files and 163 unit tests with zero failures.
+- **Modified Files**:
+  - `src/lib/types/qualification.ts`
+  - `src/lib/standings/qualificationEngine.ts`
+  - `src/lib/standings/__tests__/qualificationEngine.test.ts`
+  - `src/lib/actions/league-actions.ts`
+  - `src/components/league/TournamentScheduleView.tsx`
+  - `src/components/league/LeaguePageClient.tsx`
+  - `src/components/game/live/__tests__/reproduce_major_event.test.tsx`
+  - `todo.md`
+  - `updates.md`
+
+### [2026-11-06 10:51] Step 38.1: Standings Projections, Finish Bounds & Clinching Badges Implementation
+- **Type**: Feature / Standings Engine & Math
+- **Summary**:
+  - **Mathematical Projections Engine (`standingsProjector.ts`, `projections.ts`)**:
+    - Created deterministic projection engine calculating remaining games (`gamesRemaining`), maximum achievable points (`maxPossiblePoints`), and minimum points floor (`minPossiblePoints`).
+    - Evaluated unconstrained finish rank range: `highestPossibleFinish` (1 + count of teams with current points strictly exceeding team's max possible points) and `lowestPossibleFinish` (total teams - count of teams guaranteed behind).
+    - Calculated table leader "Magic Number" to clinch 1st place (`topChaser.maxPossiblePoints - leader.currentPoints + 1`).
+    - Integrated mathematical clinching badges (`c-div` for clinched division title, `c-playoff` for clinched postseason, `e` for eliminated from 1st place, `e-playoff` for eliminated from postseason) with explanatory tooltips.
+  - **Division View UI Integration (`LeaguePageClient.tsx`, `page.tsx`)**:
+    - Added reactive `[Show Projections]` toggle button on division standings headers.
+    - Added projection columns: `GR` (Games Remaining), `Max Pts`, and `Proj. Finish` (e.g. `1st - 2nd`, `3rd`), with leader Magic Number pills (`M#1`).
+    - Added status badges (`[C]`, `[X]`, `[E]`) next to team rank/position with hover tooltips detailing mathematical reasons.
+    - Updated `page.tsx` division data loader to pass remaining unplayed matches to client components.
+  - **Automated Verification**:
+    - Created comprehensive unit tests in `src/lib/standings/__tests__/standingsProjector.test.ts` (100% pass).
+    - Verified all 34 test suites (160 tests) pass with zero errors.
+- **Modified Files**:
+  - `src/lib/types/projections.ts`
+  - `src/lib/standings/standingsProjector.ts`
+  - `src/lib/standings/__tests__/standingsProjector.test.ts`
+  - `src/app/(mainAppLayout)/leagues/[leagueId]/page.tsx`
+  - `src/components/league/LeaguePageClient.tsx`
+  - `todo.md`
+  - `updates.md`
+
+### [2026-11-06 08:35] Standings Projections, Clinching/Elimination Math & What-If Scenario Sandbox Planning
+- **Type**: Architecture & Roadmap Planning
+- **Summary**:
+  - **Formulated Comprehensive Step 38 Standings Roadmap in `todo.md`**:
+    - **Phase 1 (Naive Projected Bounds)**: Max/min possible points calculation from remaining unplayed games and naive finish rank range (`1st - 4th`).
+    - **Phase 2 (Schedule-Constrained Collision Engine)**: Head-to-head point collision graph accounting for mutual exclusion when contenders face each other, respecting points conservation rules.
+    - **Phase 3 (Clinching & Elimination Math)**: Magic number calculation integrated with Step 37 advancement targets (division title, playoff cutoffs, relegation lines) with status badges (`c-div`, `c-playoff`, `c-seed1`, `e`, `e-playoff`) and detailed mathematical tooltips.
+    - **Phase 4 (Interactive What-If Scenario Simulator Page)**: Dedicated sandbox interface (`/leagues/[leagueId]/scenarios`) featuring 1-click outcome toggles, exact score simulation, client-side re-computation using the pure standings engine (`@/lib/standings/standingsEngine.ts`), smart scenario presets ("Best/Worst Case for Team", "Table Leader Win-Out"), and URL sharing.
+- **Modified Files**:
+  - `todo.md`
+  - `updates.md`
+
+### [2026-11-04 22:12] Merge Duplicate WNY ECNL RL G2013/14 Team Records in Database
+- **Type**: Data Integrity & Database Migration
+- **Summary**:
+  - **Identified Duplicate Team in North Division**:
+    - Discovered that the previous schedule batch import had created duplicate team `2685` (`ECNL RL G2013/14`, `team_season_id: 42200`) under club `Western New York FLASH ACADEMY`, while the existing registered team was `2678` (`WNY ECNL RL G2013/14`, `team_season_id: 42192`). Both had active enrollments in League Node Season `35` (U13 Girls North division), causing two entries to display in division standings.
+  - **Transaction-Safe Team Merge**:
+    - Re-linked all 4 away matches (games 1627, 1632, 1641, 1645) from `team_season_id: 42200` to `team_season_id: 42192`.
+    - Re-linked all associated goal events from `42200` to `42192`.
+    - Removed redundant enrollment `265` for `42200` in NodeSeason `35`.
+    - Deleted transient `team_season` `42200` and duplicate `team` `2685`.
+  - **Verification**:
+    - Verified North division standings now contain exactly one unified `WNY ECNL RL G2013/14` team (`team_season_id: 42192`) with all 5 matches and points consolidated.
+- **Modified Files**:
+  - `updates.md`
+
+### [2026-11-04 22:05] Canonical Team Standardization: WNY ECNL RL G2013/14
+- **Type**: Data Standardization & Importer Refactor
+- **Summary**:
+  - **Database Team Renaming**:
+    - Renamed Team ID 2678 from `"WNY Flash ECNL RL G2013/14"` to canonical `"WNY ECNL RL G2013/14"` under club `"Western New York FLASH ACADEMY"` (abbreviation `WNY`).
+  - **Team Name Alias & Punctuation Normalization (`locationUtils.ts`)**:
+    - Added `normalizeTeamName` utility with canonical alias mapping: automatically maps variants such as `"WNY Flash ECNL RL G2013/14"`, `"[WNY Flash ECNL RL G2013/14"`, and `"WNY Flash G2013/14"` to `"WNY ECNL RL G2013/14"`.
+    - Stripped stray leading/trailing brackets or parentheses (e.g. `[WNY Flash ...`) during string parsing.
+    - Added `"Western New York FLASH ACADEMY"`, `"WNY Flash"`, and `"Western New York Flash"` to club abbreviation overrides in `teamName.ts`.
+  - **Batch Importer Entity & Deduplication Alignment (`import-actions.ts`, `BatchImporterClient.tsx`)**:
+    - Enhanced club resolution in `import-actions.ts` to search by `name` OR `abbreviation` (including `WNY`), ensuring existing clubs with abbreviations are matched seamlessly.
+    - Updated team lookup to match across normalized alias variants and auto-update legacy team records.
+    - Added alias-aware matching in `BatchImporterClient.tsx` so `WNY ECNL RL G2013/14` correctly matches the database team and does not trigger spurious "unmatched entity" wizard prompts.
+  - **Verification**:
+    - Verified database update on Team 2678.
+    - Added unit test in `importEntityResolution.test.ts` verifying `discernClubAndTeam` returns canonical `WNY ECNL RL G2013/14` with club `WNY` across all variants.
+    - All tests and TypeScript compilation passed cleanly.
+- **Modified Files**:
+  - `src/lib/utils/locationUtils.ts`
+  - `src/lib/utils/teamName.ts`
+  - `src/lib/actions/import-actions.ts`
+  - `src/components/admin/BatchImporterClient.tsx`
+  - `src/lib/actions/__tests__/importEntityResolution.test.ts`
+  - `updates.md`
+
+### [2026-11-04 18:40] Schedule Importer Enhancement: Intelligent Entity Discerning, Score Recording, and Match Deduplication
+- **Type**: Feature / Importer & Data Management
+- **Summary**:
+  - **Team & Club Discerning Without Delimiters (`locationUtils.ts`)**:
+    - Enhanced `discernClubAndTeam` to recognize national/regional league suffixes (`ECNL RL`, `ECNL`, `MLS NEXT`, `NPL`, `USYS`, `G2013/14`, etc.) and automatically extract clean club prefixes (e.g. `Tennessee SC`, `Mercury`, `Racing Louisville Academy`) while preserving full team names.
+  - **Venue & Sublocation / Field Parsing (`locationUtils.ts`)**:
+    - Enhanced `discernVenueAndField` to split venue and sublocation strings (e.g. `Lexington Sporting Club Youth Complex - field 3`, `Seven Hills School - Lower Field`).
+    - Handled repeated field suffixes (e.g. `Stadium - Stadium` -> `Stadium`).
+    - Guarded against dummy/placeholder locations: strings like `-`, `--`, `TBD`, and `TBA` return empty venue/field targets instead of creating erroneous database locations.
+  - **Automatic Gender Deduction**:
+    - When a schedule CSV lacks a dedicated gender column, `parseScheduleText` automatically inspects `divisionName` (e.g. `GU13 - SOUTH` -> `FEMALE`) and team strings (`G2013/14` -> `FEMALE`), ensuring newly created teams comply with the universal gender standard (Rule 5).
+  - **Scores, Status, and Game Number Support (`BatchImporterClient.tsx`, `import-actions.ts`)**:
+    - Added header auto-detection, state mapping, and column select dropdowns for `Home Score`, `Away Score`, `Status`, and `Game #`.
+    - Rendered `Score` and `Status` badges in the interactive schedule preview table.
+    - Implemented `applyGameScore` helper in `import-actions.ts`: safely records goals via `game_events_major` and `game_events_goals` with multi-table cascade deletion integrity (Rule 6) and marks games as `completed`.
+  - **Intelligent Deduplication & Game Updates (`batchImportSchedule`)**:
+    - Replaced rigid exact-matching with intelligent candidate match resolution (matching `start_date` and participating teams).
+    - If a candidate game exists from a previous schedule import: updates missing scores, start time, venue, or status without duplicating the fixture, reporting counts for created, updated, and skipped games.
+  - **Verification**:
+    - Added comprehensive unit tests in `importEntityResolution.test.ts` covering entity extraction, venue splitting, date/time parsing, and placeholder filtering. All 33 test files (154 tests) pass cleanly.
+- **Modified Files**:
+  - `src/lib/utils/locationUtils.ts`
+  - `src/lib/actions/import-actions.ts`
+  - `src/components/admin/BatchImporterClient.tsx`
+  - `src/lib/actions/__tests__/importEntityResolution.test.ts`
+  - `updates.md`
+
+### [2026-11-04 18:08] Fix Foreign Key Error in moveTeamEnrollment Match Migration
+- **Type**: Bug Fix / Database Relations
+- **Summary**:
+  - Fixed `PrismaClientKnownRequestError: Foreign key constraint violated: league_node_id` in `game_league_nodes.upsert` during team moves.
+  - In `game_league_nodes`, the column `league_node_id` references `league_node_seasons.id` (not `league_nodes.id`). Corrected the parameter to pass `targetNodeSeason.id` (`targetNodeSeasonId`).
+  - Added dedicated migration for `game_standings_inclusions` (which does reference `league_nodes.id`), ensuring both game tables correctly update to the target division and season.
+- **Modified Files**:
+  - `src/lib/actions/teamEnrollment-actions.ts`
+  - `updates.md`
+
+### [2026-11-04 18:02] Fix SSR Hydration Mismatch in Leagues & Structure Client
+- **Type**: Bug Fix / Client State Hydration
+- **Summary**:
+  - Resolved Next.js SSR hydration mismatch (`3` vs `11` roots) in `LeaguesStructureClient.tsx`.
+  - Moved `localStorage.getItem("soccer_sidepanel_club_type")` from `useState` initializer to a client-side `useEffect` hook, ensuring server-rendered HTML and client initial hydration state match 100% before applying local storage preferences.
+- **Modified Files**:
+  - `src/components/admin/LeaguesStructureClient.tsx`
+  - `updates.md`
+
+### [2026-11-04 13:50] Leagues & Structure: Program Type Filtering, Competition Grouping, and Scoped Division Move
+- **Type**: Feature / UX Enhancement / Admin Architecture
+- **Summary**:
+  - **Program Type Filtering**:
+    - Added Program Type selector (`All Programs`, `Club`, `High School`) in the header banner of `/admin/leagues` ("Leagues & Structure"), integrated with `localStorage.getItem("soccer_sidepanel_club_type")`.
+    - Implemented `getLeagueProgramTypes` helper to dynamically discern league and tournament program affiliations based on explicit metadata, governing bodies, enrolled clubs/teams, and naming conventions.
+    - Scoped available teams in the enrollment dropdown to match the active Program Type selection, preventing cross-program clutter.
+  - **Leagues vs. Tournaments Sorting & Segmented Filtering**:
+    - Added segmented filter pills (`All`, `Leagues`, `Tournaments`) in the Hierarchy Explorer panel displaying live counts.
+    - Sorted root competition nodes with Leagues first (alphabetically) followed by Tournaments (alphabetically).
+    - Rendered distinct color-coded badges (`LEAGUE` in blue vs `TOURNAMENT` in amber with trophy icon) for instant visual scanning.
+  - **Scoped Division Move Select Box**:
+    - Scoped the destination select box in the "Move Team to Division" modal strictly to divisions and subnodes within the current league/competition (`activeLeagueId`).
+    - Excluded the current node and formatted division options with clear local hierarchy breadcrumb trails (e.g. `Ohio Valley Conference > U13 Girls > South`).
+    - Added safety indicators when no other divisions exist in the competition, completely preventing accidental team transfers into foreign leagues or tournaments.
+- **Modified Files**:
+  - `src/components/admin/LeaguesStructureClient.tsx`
+  - `src/app/(mainAppLayout)/admin/leagues/page.tsx`
+  - `src/lib/data/queries.ts`
+  - `updates.md`
+
+### [2026-11-04 11:20] ECNL North & South Division Subnodes & Interactive Team Move/Reassign Feature
+- **Type**: Feature / Data Structure / Admin UX
+- **Summary**:
+  - **ECNL Regional League Division Subnodes Created**:
+    - Created `North` (node 112) and `South` (node 113) subnodes under `U13 Girls` (node 48) in Ohio Valley Conference.
+    - Created `North` (node 114) and `South` (node 115) subnodes under `U14 Girls` (node 47) in Ohio Valley Conference.
+    - Initialized active `league_node_seasons` for season 2 across all 4 new division nodes.
+    - Moved Tennessee Soccer Club U13 (TeamSeason 120) and U14 (TeamSeason 126) into their respective `South` division subnodes.
+  - **Interactive Move / Reassign Team to Division System (`teamEnrollment-actions.ts`, `LeaguesStructureClient.tsx`)**:
+    - Created server actions `moveTeamEnrollment` and `batchMoveTeamEnrollments` that safely reassign `team_league_enrollments.league_node_season_id` and migrate any associated match records (`game_league_nodes`).
+    - Added "Move Division" action button on every enrolled team row in `/admin/leagues` structure view.
+    - Added batch selection checkboxes and "Move Selected (N) to Division..." tool with interactive modal to transfer multiple teams between divisions in a single click.
+- **Modified Files**:
+  - `src/lib/actions/teamEnrollment-actions.ts`
+  - `src/components/admin/LeaguesStructureClient.tsx`
+  - `updates.md`
+
+### [2026-11-04 10:10] Step 36 Completed: Configurable Multi-Variant Standings & Dynamic Tie-Breaker Engine
+- **Type**: Feature / Engine Architecture / Admin UI / Tests
+- **Summary**:
+  - **36.1 Standings & Tiebreaker Ruleset Types (`src/lib/types/standings.ts`)**:
+    - Created domain schema covering points systems (win, draw, loss, OT/PK win/loss points, goal bonuses, shutout bonuses with `requireWinForShutout`, card point deductions, forfeit scorelines).
+    - Added configurable multi-team policies (`CASCADE_AND_RESTART`, `CONTINUOUS_PIPELINE`, `MINI_TABLE`) and explicit 3+ team H2H policies (`COMPLETELY_ELIMINATE_H2H`, `REQUIRE_COMPLETE_ROUND_ROBIN`, `USE_AVAILABLE_GAMES`).
+    - Added 15 individual criteria types with per-criterion constraints (`maxPerGame`, `minPerGame`, `scope`).
+    - Packaged 5 one-click standard presets: FIFA Standard, USYS Youth 10-Point Tournament, High School NFHS District, MLS/College Shootout, and Points-Per-Game Unbalanced.
+  - **36.2 Pure Standings Engine & Recursive Tiebreaker Calculator (`src/lib/standings/standingsEngine.ts`)**:
+    - Built deterministic, pure calculation engine `calculateStandings(teams, games, ruleset)`.
+    - Implemented recursive multi-team tie-breaker resolution executing user-defined pipeline without hardcoded precedence.
+    - Implemented common opponents evaluation ($\text{Opponents}(A) \cap \text{Opponents}(B)$) and human-readable audit trail explaining every resolved tie.
+    - Built comprehensive unit test suite (`src/lib/standings/__tests__/standingsEngine.test.ts`) covering basic tables, direct H2H, circular 3-team ties with cascade restart, 3+ team H2H elimination, 10-point bonus systems, per-criterion GD caps, shootout points, and common opponents.
+  - **36.3 Ruleset Persistence & Inheritance (`resolveStandingsRuleset.ts`, `league-actions.ts`, `leagueNode-actions.ts`)**:
+    - Implemented hierarchy inheritance: Division subnodes inherit parent league/tournament ruleset by default with custom override options.
+    - Built server actions: `getLeagueStandingsRuleset`, `updateLeagueStandingsRuleset`, `getLeagueNodeStandingsRuleset`, `updateLeagueNodeStandingsRuleset`, and `applyStandingsRulesetToAllSubnodes`.
+  - **36.4 Standings Admin Configuration UI (`StandingsRulesModal.tsx`, `LeaguesStructureClient.tsx`)**:
+    - Built interactive `StandingsRulesModal` featuring one-click preset loader, point system cards, 3+ team policy selector, and drag-and-drop / up-down reorderable tiebreaker pipeline with per-criterion caps.
+    - Integrated "Standings & Tiebreakers" management triggers directly into League & Division structure screens.
+  - **36.5 Public Standings & Division Views Integration (`queries.ts`, `LeaguePageClient.tsx`, `leagues/[leagueId]/page.tsx`)**:
+    - Connected `getTeamSeasonRecords` to `calculateStandings`, dynamically applying the division's active ruleset.
+    - Updated `LeaguePageClient.tsx` to surface interactive `[TB]` tiebreaker reason badges/tooltips and bonus points indicators.
+- **Modified Files**:
+  - `src/lib/types/standings.ts`
+  - `src/lib/standings/standingsEngine.ts`
+  - `src/lib/standings/resolveStandingsRuleset.ts`
+  - `src/lib/standings/__tests__/standingsEngine.test.ts`
+  - `src/lib/actions/league-actions.ts`
+  - `src/lib/actions/leagueNode-actions.ts`
+  - `src/components/admin/StandingsRulesModal.tsx`
+  - `src/components/admin/LeaguesStructureClient.tsx`
+  - `src/lib/data/queries.ts`
+  - `src/app/(mainAppLayout)/leagues/[leagueId]/page.tsx`
+  - `src/components/league/LeaguePageClient.tsx`
+  - `todo.md`
+  - `updates.md`
+
+### [2026-11-04 09:42] Comprehensive Standings & Postseason Advancement Implementation Plans (Steps 36 & 37)
+- **Type**: Configuration / Documentation / Roadmap Architecture
+- **Summary**:
+  - **Step 36 Added (Configurable Multi-Variant Standings & Dynamic Tie-Breaker Engine)**:
+    - Addressed point calculation variations (standard 3-1-0, 4-1-0, 2-1-0, 10-point youth tournament system with goal/shutout bonuses and card penalties, overtime/shootout points).
+    - Enforced zero hardcoded tie-breaker precedence: rulesets are storeable and repeatable per league/division, with one-click suggested presets (FIFA, USYS, NFHS, Collegiate).
+    - Added independent per-criterion min/max constraints (allowing capped goal differential early in the pipeline and uncapped GD/GF later).
+    - Added configurable 3+ multi-team tie policies (`COMPLETELY_ELIMINATE_H2H`, `REQUIRE_COMPLETE_ROUND_ROBIN`, `MINI_TABLE`, `CASCADE_AND_RESTART`, `CONTINUOUS_PIPELINE`).
+    - Added common/like opponents evaluation ($\text{Opponents}(A) \cap \text{Opponents}(B)$) and human-readable tiebreaker explanation audit trees.
+  - **Step 37 Added (Postseason Advancement, Playoff Seeding & Multi-Pool Qualification Deep Dive)**:
+    - Structured dedicated deep dive for direct group qualification, wildcard comparisons, multi-flight advancing (Gold/Silver), and promotion/relegation zones.
+    - Added uneven group size normalization rules (dropping results against last-place teams or using Points Per Game).
+    - Planned crossover knockout bracket seeding and integration with `TournamentScheduleView.tsx`.
+- **Modified Files**:
+  - `todo.md`
+  - `updates.md`
+
 ### [2026-10-31 20:51] Independence Fitness Logs & Requirements/Gear Data Migration & Rostered-Only Tab Filtering
 - **Type**: Bug Fix / Data Migration / UI Hardening
 - **Summary**:

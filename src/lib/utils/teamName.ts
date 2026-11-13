@@ -55,6 +55,9 @@ export function deriveClubAbbreviation(name: string): string {
     "Charlotte Metro FC": "CMFC",
     "Elevation FC": "EFC",
     "Fury FC": "FFC",
+    "Western New York FLASH ACADEMY": "WNY",
+    "WNY Flash": "WNY",
+    "Western New York Flash": "WNY",
   };
 
   if (knownOverrides[trimmed]) return knownOverrides[trimmed];

@@ -37,7 +37,7 @@ export const leagueSchema = z.object({
     .string()
     .optional()
     .transform((v) => v === "true"),
-    type: z.enum(["club", "high_school"]).optional().default("club"),
+    type: z.string().optional().default("club"),
     contactInfo: z.string().optional().nullable(),
     locationId: z.coerce
     .number()

@@ -30,8 +30,10 @@ interface TeamCompetitionsProps {
 
 function CompetitionCard({
   competition,
+  teamSeasonId,
 }: {
   competition: TeamCompetitionSummary;
+  teamSeasonId?: number;
 }) {
   const record = competition.record;
   const positionLabel =
@@ -39,8 +41,21 @@ function CompetitionCard({
       ? `#${competition.position}`
       : "—";
 
+  const queryParams = new URLSearchParams();
+  if (competition.leagueNodeSeasonId) {
+    queryParams.set("divisionId", String(competition.leagueNodeSeasonId));
+  }
+  if (competition.leagueNodeId) {
+    queryParams.set("nodeId", String(competition.leagueNodeId));
+  }
+  if (teamSeasonId) {
+    queryParams.set("teamSeasonId", String(teamSeasonId));
+  }
+  const queryString = queryParams.toString();
+  const href = `/leagues/${competition.leagueId}${queryString ? `?${queryString}` : ""}`;
+
   return (
-    <Link href={`/leagues/${competition.leagueId}`} className='group block'>
+    <Link href={href} className='group block'>
       <div className='rounded-2xl border border-border/70 bg-surface/70 p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md'>
         <div className='flex items-start justify-between gap-3'>
           <div className='min-w-0'>
@@ -128,6 +143,7 @@ export default function TeamCompetitions({
               <CompetitionCard
                 key={competition.leagueNodeSeasonId}
                 competition={competition}
+                teamSeasonId={teamSeasonId}
               />
             ))}
           </div>

@@ -504,6 +504,21 @@ function buildHierarchyTitle(node: any): string {
   return parts.join(" > ");
 }
 
+function buildHierarchyTitleWithMap(node: any, nodeMap: Map<number, any>): string {
+  if (!node) return "League";
+  const parts: string[] = [node.name];
+  let currParentId = node.parent_id;
+  while (currParentId && nodeMap.has(currParentId)) {
+    const parent = nodeMap.get(currParentId);
+    parts.unshift(parent.name);
+    currParentId = parent.parent_id;
+  }
+  if (node.leagues?.name) {
+    parts.unshift(node.leagues.name);
+  }
+  return parts.join(" > ");
+}
+
 /**
  * Fetch attached competition nodes and standing inclusions for editing a game
  */
@@ -637,36 +652,56 @@ export async function getSchedulerOptions() {
     }),
     prisma.clubs.findMany({
       where: { is_active: true },
+      select: {
+        id: true,
+        name: true,
+        abbreviation: true,
+        location: true,
+        type: true,
+      },
       orderBy: { name: "asc" },
     }),
     prisma.team_seasons.findMany({
       where: { is_active: true },
-      include: {
+      select: {
+        id: true,
+        team_id: true,
+        season_id: true,
+        age_group: true,
         teams: {
-          include: {
-            clubs: true,
-          },
-        },
-        age_groups: true,
-      },
-    }),
-    prisma.league_nodes.findMany({
-      include: {
-        leagues: true,
-        league_nodes: {
-          include: {
-            league_nodes: {
-              include: {
-                league_nodes: {
-                  include: {
-                    league_nodes: true,
-                  },
-                },
+          select: {
+            team_name: true,
+            club_id: true,
+            clubs: {
+              select: {
+                name: true,
+                type: true,
               },
             },
           },
         },
-        other_league_nodes: true,
+        age_groups: {
+          select: {
+            name: true,
+          },
+        },
+      },
+    }),
+    prisma.league_nodes.findMany({
+      select: {
+        id: true,
+        name: true,
+        parent_id: true,
+        league_id: true,
+        match_rules: true,
+        leagues: {
+          select: {
+            id: true,
+            name: true,
+            is_tournament: true,
+            match_rules: true,
+          },
+        },
       },
       orderBy: { name: "asc" },
     }),
@@ -675,8 +710,14 @@ export async function getSchedulerOptions() {
     }),
     prisma.team_league_enrollments.findMany({
       where: { is_active: true },
-      include: {
-        league_node_seasons: true,
+      select: {
+        team_season_id: true,
+        league_node_seasons: {
+          select: {
+            league_node_id: true,
+            season_id: true,
+          },
+        },
       },
     }),
   ]);
@@ -694,6 +735,7 @@ export async function getSchedulerOptions() {
       seasonId: ts.season_id,
       clubId: clubId,
       clubName: clubName,
+      clubType: ts.teams?.clubs?.type || "club",
       teamName: teamName,
       ageGroup: ageGroup,
       ageGroupId: ts.age_group,
@@ -701,9 +743,11 @@ export async function getSchedulerOptions() {
     };
   });
 
-  const terminalNodes = leagueNodes.filter(
-    (node) => !node.other_league_nodes || node.other_league_nodes.length === 0
+  const nodeMap = new Map<number, any>(leagueNodes.map((n) => [n.id, n]));
+  const parentIds = new Set(
+    leagueNodes.map((n) => n.parent_id).filter((id): id is number => id !== null && id !== undefined)
   );
+  const terminalNodes = leagueNodes.filter((node) => !parentIds.has(node.id));
 
   return {
     seasons: seasons.map((s) => ({
@@ -715,6 +759,7 @@ export async function getSchedulerOptions() {
       name: c.name,
       abbreviation: c.abbreviation,
       location: c.location,
+      type: c.type || "club",
     })),
     teams: teamsList,
     leagueNodes: (() => {
@@ -747,7 +792,7 @@ export async function getSchedulerOptions() {
           leagueName: node.leagues?.name || "League",
           nodeName: node.name,
           isTournament: node.leagues?.is_tournament || false,
-          displayName: buildHierarchyTitle(node),
+          displayName: buildHierarchyTitleWithMap(node, nodeMap),
           defaultGameSettings: resolvedRules,
         };
       });

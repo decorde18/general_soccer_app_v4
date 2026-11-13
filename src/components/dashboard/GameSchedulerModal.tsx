@@ -39,12 +39,16 @@ import MatchSettingsAccordions from "@/components/game/MatchSettingsAccordions";
 import type { GameSettings } from "@/types/game";
 import { SYSTEM_DEFAULT_GAME_SETTINGS } from "@/lib/utils/gameRules";
 
+import { useAppModeStore } from "@/stores/appModeStore";
+import { matchesOrganizationType, getOrganizationTypeConfig } from "@/lib/types/organization";
+
 interface TeamOption {
   teamSeasonId: number;
   teamId: number;
   seasonId?: number;
   clubId: number;
   clubName: string;
+  clubType?: string | null;
   teamName: string;
   ageGroup: string;
   displayName: string;
@@ -54,6 +58,7 @@ interface ClubOption {
   id: number;
   name: string;
   abbreviation?: string | null;
+  type?: string | null;
 }
 
 interface SeasonOption {
@@ -166,6 +171,10 @@ export default function GameSchedulerModal({
   // Inline Creation Sub-Modal State
   const [inlineModalType, setInlineModalType] = useState<InlineEntityType | null>(null);
 
+  // Active domain mode & cross-domain state
+  const activeMode = useAppModeStore((s) => s.activeMode);
+  const [allowCrossDomainOpponent, setAllowCrossDomainOpponent] = useState<boolean>(false);
+
   // Loading & prefilling states
   const [isLoadingOptions, setIsLoadingOptions] = useState<boolean>(true);
   const [isPrefillingDefaults, setIsPrefillingDefaults] = useState<boolean>(false);
@@ -174,10 +183,10 @@ export default function GameSchedulerModal({
   // Load scheduler options & venues on mount
   useEffect(() => {
     setIsLoadingOptions(true);
-    getVenueOptions().then(setVenues);
 
-    getSchedulerOptions()
-      .then((opts) => {
+    Promise.all([getSchedulerOptions(), getVenueOptions()])
+      .then(([opts, venueOpts]) => {
+        setVenues(venueOpts);
         setSeasons(opts.seasons);
         setClubs(opts.clubs);
         setTeams(opts.teams);
@@ -249,14 +258,26 @@ export default function GameSchedulerModal({
     }
   }, [primaryLeagueNodeId, leagueNodes]);
 
-  // Filter clubs based on search input
+  // Filter primary teams based on active domain mode
+  const filteredPrimaryTeams = useMemo(() => {
+    if (!activeMode) return teams;
+    return teams.filter((t) => matchesOrganizationType(t.clubType, activeMode));
+  }, [teams, activeMode]);
+
+  // Filter clubs based on search input and active domain mode / cross-domain bypass
   const filteredClubs = useMemo(() => {
-    if (!clubSearchQuery.trim()) return clubs;
-    const q = clubSearchQuery.toLowerCase();
-    return clubs.filter(
-      (c) => c.name.toLowerCase().includes(q) || (c.abbreviation && c.abbreviation.toLowerCase().includes(q))
-    );
-  }, [clubs, clubSearchQuery]);
+    return clubs.filter((c) => {
+      if (activeMode && !allowCrossDomainOpponent) {
+        if (!matchesOrganizationType(c.type, activeMode)) return false;
+      }
+      if (!clubSearchQuery.trim()) return true;
+      const q = clubSearchQuery.toLowerCase();
+      return (
+        c.name.toLowerCase().includes(q) ||
+        (c.abbreviation && c.abbreviation.toLowerCase().includes(q))
+      );
+    });
+  }, [clubs, activeMode, allowCrossDomainOpponent, clubSearchQuery]);
 
   // Filter venue locations based on search input
   const filteredVenues = useMemo(() => {
@@ -516,6 +537,7 @@ export default function GameSchedulerModal({
                   variant="outline"
                   size="sm"
                   onClick={handleBackTab}
+                  disabled={isPrefillingPrimaryTeam || isPending}
                   className="inline-flex items-center gap-1.5"
                 >
                   <ArrowLeft size={14} />
@@ -525,11 +547,26 @@ export default function GameSchedulerModal({
             </div>
 
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={onClose}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onClose}
+                disabled={isPending || isLoadingOptions}
+              >
                 Cancel
               </Button>
 
-              {activeTab !== "rules" ? (
+              {isLoadingOptions ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={true}
+                  className="inline-flex items-center gap-1.5"
+                >
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Loading Teams...</span>
+                </Button>
+              ) : activeTab !== "rules" ? (
                 <Button
                   variant="primary"
                   size="sm"
@@ -576,7 +613,21 @@ export default function GameSchedulerModal({
           </div>
         }
       >
-        <div className="space-y-3">
+        {isLoadingOptions ? (
+          <div className="flex flex-col items-center justify-center py-20 px-4 space-y-4 text-center">
+            <div className="relative flex items-center justify-center">
+              <div className="w-12 h-12 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
+              <Users className="w-5 h-5 text-primary absolute animate-pulse" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-text">Loading Teams & Competition Schedules...</h3>
+              <p className="text-xs text-muted max-w-sm">
+                Retrieving active clubs, team seasons, competition divisions, and venue availability.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
           {/* Tab Navigation */}
           <TabbedPanel
             tabs={TABS}
@@ -636,8 +687,14 @@ export default function GameSchedulerModal({
                 <Select
                   value={myTeamSeasonId}
                   onChange={(e: any) => setMyTeamSeasonId(e.target.value ? Number(e.target.value) : "")}
-                  options={teams.map((t) => ({ value: t.teamSeasonId, label: t.displayName }))}
-                  placeholder={isLoadingOptions ? "Loading teams..." : "Select Primary Team..."}
+                  options={filteredPrimaryTeams.map((t) => ({ value: t.teamSeasonId, label: t.displayName }))}
+                  placeholder={
+                    isLoadingOptions
+                      ? "Loading teams..."
+                      : activeMode
+                      ? `Select Primary ${getOrganizationTypeConfig(activeMode).shortLabel} Team...`
+                      : "Select Primary Team..."
+                  }
                   showPlaceholder={true}
                   width="full"
                   disabled={isLoadingOptions}
@@ -655,10 +712,30 @@ export default function GameSchedulerModal({
 
               {/* OPPONENT SELECTION: STACKED LAYOUT WITH INLINE (+) BUTTONS & UNPOPULATED DEFAULT */}
               <div className="p-3 bg-background/60 border border-border rounded-2xl space-y-2.5">
-                <label className="text-xs font-bold text-text uppercase tracking-wider flex items-center gap-1.5">
-                  <Users size={14} className="text-accent" />
-                  <span>Opponent Selection ({isHomeMatch ? "Away Team" : "Home Team"})</span>
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-text uppercase tracking-wider flex items-center gap-1.5">
+                    <Users size={14} className="text-accent" />
+                    <span>Opponent Selection ({isHomeMatch ? "Away Team" : "Home Team"})</span>
+                  </label>
+                  {activeMode && (
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-muted hover:text-text transition-colors select-none">
+                      <input
+                        type="checkbox"
+                        checked={allowCrossDomainOpponent}
+                        onChange={(e) => {
+                          setAllowCrossDomainOpponent(e.target.checked);
+                          setOpponentClubId("");
+                          setOpponentTeamSeasonId("");
+                          if (e.target.checked && (gameType === "league" || gameType === "tournament")) {
+                            setGameType("friendly");
+                          }
+                        }}
+                        className="rounded border-border text-primary focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                      />
+                      <span>Allow cross-domain opponent</span>
+                    </label>
+                  )}
+                </div>
 
                 {/* Search input for filtering clubs */}
                 <div className="relative">
@@ -1048,6 +1125,7 @@ export default function GameSchedulerModal({
             </div>
           )}
         </div>
+      )}
       </Modal>
 
       {/* Inline Entity Creation & Competition Enrollment Sub-Modal */}

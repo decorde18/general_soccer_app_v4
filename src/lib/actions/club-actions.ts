@@ -24,7 +24,7 @@ export async function createClub(data: Record<string, string>) {
         logo_url: parsedData.logoUrl,
         contact_info: parsedData.contactInfo,
         is_active: parsedData.isActive,
-        type: parsedData.type,
+        type: parsedData.type as any,
       },
     });
 
@@ -57,7 +57,7 @@ export async function updateClub(id: unknown, data: Record<string, string>) {
         parsedData.locationId !== undefined ? parsedData.locationId : undefined,
       logo_url: parsedData.logoUrl,
       location: parsedData.location,
-      type: parsedData.type,
+      type: parsedData.type as any,
       founded_year: parsedData.foundedYear || null,
       contact_info: parsedData.contactInfo,
       is_active: parsedData.isActive,

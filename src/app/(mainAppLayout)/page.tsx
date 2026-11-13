@@ -19,6 +19,7 @@ import {
   getLeagueById,
   getLeaguesForTeamSeason,
 } from "@/lib/data/queries";
+import { getOrganizationTypeConfig, matchesOrganizationType } from "@/lib/types/organization";
 import LandingSelectors from "@/components/layout/LandingSelectors";
 import { Card } from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
@@ -77,7 +78,7 @@ export default async function LandingPage({ searchParams }: PageProps) {
   let rawTeamSeasons = await getTeamSeasons();
   if (selectedClubType) {
     rawTeamSeasons = rawTeamSeasons.filter(
-      (ts) => ts.clubType === selectedClubType,
+      (ts) => matchesOrganizationType(ts.clubType, selectedClubType),
     );
   }
 
@@ -129,11 +130,9 @@ export default async function LandingPage({ searchParams }: PageProps) {
       filterSubtitle = `${l.abbreviation || "League"} - Schedule & Results`;
     }
   } else if (selectedClubType) {
-    filterTitle =
-      selectedClubType === "high_school"
-        ? "High School Matches"
-        : "Club Matches";
-    filterSubtitle = `Showing fixtures and results for ${selectedClubType === "high_school" ? "high school" : "club / travel"} teams.`;
+    const config = getOrganizationTypeConfig(selectedClubType);
+    filterTitle = `${config.shortLabel} Matches`;
+    filterSubtitle = `Showing fixtures and results for ${config.label.toLowerCase()} teams.`;
   }
 
   // Fetch games based on filters

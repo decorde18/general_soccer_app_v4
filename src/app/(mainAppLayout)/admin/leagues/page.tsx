@@ -35,6 +35,7 @@ export default async function AdminLeaguesPage() {
     teamName: ts.teamName,
     clubId: String(ts.clubId),
     clubName: ts.clubName,
+    clubType: ts.clubType,
     seasonId: String(ts.seasonId),
     seasonName: ts.seasonName,
   }));

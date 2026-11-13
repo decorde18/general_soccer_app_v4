@@ -19,6 +19,11 @@ export interface UnmatchedTeamItem {
   clubName: string;
 }
 
+export interface UnmatchedFieldItem {
+  fieldName: string;
+  locationName: string;
+}
+
 export interface ResolvedMapping {
   rawName: string;
   matchedId: number | null;
@@ -33,17 +38,22 @@ interface EntityMatchingWizardModalProps {
   unmatchedClubs: string[];
   unmatchedTeams: (string | UnmatchedTeamItem)[];
   unmatchedLocations: string[];
-  unmatchedFields: string[];
+  unmatchedFields: (string | UnmatchedFieldItem)[];
   existingClubs: { id: number; name: string; abbreviation?: string }[];
   existingTeams: { id: number; name: string; clubName: string; clubId?: number }[];
-  existingLocations: { id: number; name: string }[];
-  existingSublocations: { id: number; name: string; locationName?: string }[];
+  existingLocations: { id: number; name: string; abbreviation?: string | null }[];
+  existingSublocations: { id: number; name: string; locationName?: string; locationId?: number; code?: string }[];
   onComplete: (resolvedMappings: Record<string, { matchedId: number | null; createNew: boolean; clubId?: number | null; clubName?: string }>) => void;
   onCancel: () => void;
 }
 
 function getTeamItemInfo(item: string | UnmatchedTeamItem): { teamName: string; clubName: string } {
   if (typeof item === "string") return { teamName: item, clubName: "" };
+  return item;
+}
+
+function getFieldItemInfo(item: string | UnmatchedFieldItem): { fieldName: string; locationName: string } {
+  if (typeof item === "string") return { fieldName: item, locationName: "" };
   return item;
 }
 
@@ -186,17 +196,67 @@ export default function EntityMatchingWizardModal({
       }
     });
 
-    // Auto-match Fields: Default to create new if no match found
-    unmatchedFields.forEach((field) => {
-      if (initialMappings[field]) return;
-      const fLower = field.toLowerCase().trim();
-      const match = existingSublocations.find(
-        (s) => fLower.includes(s.name.toLowerCase().trim()) || s.name.toLowerCase().trim().includes(fLower)
-      );
-      if (match) {
-        initialMappings[field] = { matchedId: match.id, createNew: false };
+    // Auto-match Fields strictly against the complex/location context
+    unmatchedFields.forEach((item) => {
+      const { fieldName, locationName: rawLocName } = getFieldItemInfo(item);
+      const compositeKey = rawLocName ? `${rawLocName}:::${fieldName}` : fieldName;
+      if (initialMappings[compositeKey] || initialMappings[fieldName]) return;
+
+      const locMapping = rawLocName ? initialMappings[rawLocName] : undefined;
+      let matchedLocId: number | null = null;
+      let matchedLocName = "";
+      let isNewLoc = false;
+
+      if (locMapping) {
+        if (locMapping.createNew) {
+          isNewLoc = true;
+          matchedLocName = rawLocName;
+        } else if (locMapping.matchedId) {
+          matchedLocId = locMapping.matchedId;
+          const found = existingLocations.find((l) => l.id === locMapping.matchedId);
+          if (found) matchedLocName = found.name;
+        }
+      } else if (rawLocName) {
+        const lLower = rawLocName.toLowerCase().trim();
+        const found = existingLocations.find(
+          (l) => l.name.toLowerCase().trim() === lLower || (l.abbreviation && l.abbreviation.toLowerCase().trim() === lLower)
+        );
+        if (found) {
+          matchedLocId = found.id;
+          matchedLocName = found.name;
+        } else {
+          matchedLocName = rawLocName;
+        }
+      }
+
+      if (isNewLoc) {
+        initialMappings[compositeKey] = { matchedId: null, createNew: true };
+        initialMappings[fieldName] = { matchedId: null, createNew: true };
+      } else if (matchedLocId || matchedLocName) {
+        // STRICT: Only match against existing sublocations belonging to this complex!
+        const complexSublocations = existingSublocations.filter(
+          (s) =>
+            (matchedLocId && (s as any).locationId === matchedLocId) ||
+            (matchedLocName && (s.locationName || "").toLowerCase().trim() === matchedLocName.toLowerCase().trim())
+        );
+
+        const fLower = fieldName.toLowerCase().trim();
+        const match = complexSublocations.find((s) => {
+          const sName = s.name.toLowerCase().trim();
+          const sCode = ((s as any).code || "").toLowerCase().trim();
+          return fLower === sName || fLower === sCode;
+        });
+
+        if (match) {
+          initialMappings[compositeKey] = { matchedId: match.id, createNew: false };
+          initialMappings[fieldName] = { matchedId: match.id, createNew: false };
+        } else {
+          initialMappings[compositeKey] = { matchedId: null, createNew: true };
+          initialMappings[fieldName] = { matchedId: null, createNew: true };
+        }
       } else {
-        initialMappings[field] = { matchedId: null, createNew: true };
+        initialMappings[compositeKey] = { matchedId: null, createNew: true };
+        initialMappings[fieldName] = { matchedId: null, createNew: true };
       }
     });
 
@@ -702,26 +762,56 @@ export default function EntityMatchingWizardModal({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {unmatchedFields.map((field) => {
-                    const currentVal = mappings[field];
+                  {unmatchedFields.map((item) => {
+                    const { fieldName, locationName: rawLocName } = getFieldItemInfo(item);
+                    const compositeKey = rawLocName ? `${rawLocName}:::${fieldName}` : fieldName;
+                    const currentVal = mappings[compositeKey] || mappings[fieldName];
                     const selectedId = currentVal?.createNew ? "new" : currentVal?.matchedId || "new";
-                    const lookup = lookupResults[field];
-                    const isLoading = loadingLookups[field];
+                    const lookup = lookupResults[fieldName];
+                    const isLoading = loadingLookups[fieldName];
+
+                    // Find matching location for this field
+                    const locMapping = rawLocName ? mappings[rawLocName] : undefined;
+                    let matchedLocId: number | null = null;
+                    let matchedLocName = rawLocName;
+                    if (locMapping?.matchedId) {
+                      matchedLocId = locMapping.matchedId;
+                      const found = existingLocations.find((l) => l.id === locMapping.matchedId);
+                      if (found) matchedLocName = found.name;
+                    } else if (rawLocName) {
+                      const found = existingLocations.find((l) => l.name.toLowerCase().trim() === rawLocName.toLowerCase().trim());
+                      if (found) matchedLocId = found.id;
+                    }
+
+                    // STRICT FILTER: Only show sublocations that belong to THIS complex
+                    const complexSublocations = existingSublocations.filter(
+                      (s) =>
+                        (matchedLocId && (s as any).locationId === matchedLocId) ||
+                        (matchedLocName && (s.locationName || "").toLowerCase().trim() === matchedLocName.toLowerCase().trim())
+                    );
 
                     return (
-                      <div key={field} className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/60 space-y-2">
+                      <div key={compositeKey} className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/60 space-y-2">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div className="font-semibold text-xs text-white flex items-center gap-2">
-                            <Layers className="h-4 w-4 text-slate-400" />
-                            <span>"{field}"</span>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs text-white flex items-center gap-2">
+                              <Layers className="h-4 w-4 text-slate-400 shrink-0" />
+                              <span className="truncate">"{fieldName}"</span>
+                            </div>
+                            {matchedLocName && (
+                              <div className="text-[11px] text-indigo-400 font-medium ml-6 mt-0.5 flex items-center gap-1">
+                                <span>@ Complex:</span>
+                                <span className="font-bold underline">{matchedLocName}</span>
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => handleWebLookup(field, "sublocation")}
+                              onClick={() => handleWebLookup(fieldName, "sublocation")}
                               disabled={isLoading}
-                              className="px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-semibold flex items-center gap-1.5 transition-all"
+                              className="px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0"
                             >
                               {isLoading ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
@@ -735,30 +825,38 @@ export default function EntityMatchingWizardModal({
                               value={selectedId}
                               onChange={(e) => {
                                 const v = e.target.value;
-                                if (v === "new") setMapping(field, null, true);
-                                else if (v) setMapping(field, Number(v), false);
-                                else setMapping(field, null, true);
+                                if (v === "new") {
+                                  setMapping(compositeKey, null, true);
+                                  setMapping(fieldName, null, true);
+                                } else if (v) {
+                                  setMapping(compositeKey, Number(v), false);
+                                  setMapping(fieldName, Number(v), false);
+                                } else {
+                                  setMapping(compositeKey, null, true);
+                                  setMapping(fieldName, null, true);
+                                }
                               }}
-                              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none max-w-[280px]"
                             >
-                              <option value="new">+ Create New Field "{field}"</option>
-                              <option disabled value="">──────────────</option>
-                              <option disabled value="">-- Or Select Existing Field --</option>
-                              {existingSublocations.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.locationName ? `${s.locationName} - ` : ""}{s.name}
-                                </option>
-                              ))}
+                              <option value="new">+ Create New Field "{fieldName}" {matchedLocName ? `@ ${matchedLocName}` : ""}</option>
+                              {complexSublocations.length > 0 && (
+                                <>
+                                  <option disabled value="">──────────────</option>
+                                  <option disabled value="">-- Existing Fields at ${matchedLocName || "Complex"} --</option>
+                                  {complexSublocations.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      {s.name}
+                                    </option>
+                                  ))}
+                                </>
+                              )}
                             </select>
                           </div>
                         </div>
 
-                        {lookup && (
-                          <div className="p-2.5 rounded-lg bg-indigo-950/40 border border-indigo-500/30 text-[11px] text-indigo-200 space-y-1">
-                            <div className="font-bold flex items-center gap-1 text-indigo-300">
-                              <Sparkles className="h-3 w-3 text-indigo-400" />
-                              Suggested Field Name: {lookup.suggestedName}
-                            </div>
+                        {complexSublocations.length === 0 && matchedLocName && (
+                          <div className="text-[10px] text-slate-400 ml-6 italic">
+                            No existing subfields at "{matchedLocName}". Will be created as a new field under this complex.
                           </div>
                         )}
                       </div>

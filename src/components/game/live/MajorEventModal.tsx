@@ -1038,9 +1038,9 @@ export default function MajorEventModal(props: MajorEventModalProps) {
       }
 
       // Goal event object when PK outcome is 'goal'
+      const tempGoalId = pkOutcome === "goal" ? `temp_goal_${Date.now()}_${Math.random().toString(36).substring(2, 6)}` : null;
       let goalEventObj: any = null;
-      if (pkOutcome === "goal") {
-        const tempGoalId = `temp_goal_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      if (pkOutcome === "goal" && tempGoalId) {
         goalEventObj = {
           id: tempGoalId,
           major_event_id: tempMajorId,
@@ -1147,61 +1147,132 @@ export default function MajorEventModal(props: MajorEventModalProps) {
             }).catch((err) => console.error("Error persisting PK GK save action:", err));
           }
 
-          // If goal, persist goal record
-          let createdGoalId: number | null = null;
-          if (pkOutcome === "goal") {
-            try {
-              const goalRes = await fetch(`/api/game_events_goals`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  team_season_id: Number(teamSeasonVal),
-                  scorer_player_game_id: takerPgId,
-                  assist_player_game_id: null,
-                  defending_gk_player_game_id: defendingGkPlayerGameId,
-                  opponent_jersey_number: isOpp && oppPkTakerJersey ? Number(oppPkTakerJersey) : null,
-                  is_own_goal: false,
-                  goal_types: JSON.stringify(["penalty_kick"]),
-                }),
-              }).then((r) => r.json());
-              if (goalRes?.id) {
-                createdGoalId = Number(goalRes.id);
-              }
-            } catch (goalErr) {
-              console.error("Error persisting PK goal event:", goalErr);
-            }
-          }
+          // 1. Create Major Event first so foreign keys succeed
+          const majorPayload = {
+            game_id: Number(game.game_id || game.id),
+            period: game.currentPeriodIndex + 1,
+            event_type: "penalty",
+            game_time: gameTimeSeconds,
+            clock_should_run: stopClock ? 0 : 1,
+            details: pkNotes || `Penalty Kick (${pkOutcome.toUpperCase()})`,
+            end_time: stopClock ? null : gameTimeSeconds,
+          };
 
           const majorRes = await fetch(`/api/game_events_major`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
+            body: JSON.stringify(majorPayload),
+          }).then((r) => r.json());
+
+          if (!majorRes?.id) throw new Error("Failed to create major event record for penalty kick.");
+
+          // 2. If goal, persist goal record linked to major_event_id
+          let createdGoalId: number | null = null;
+          let newGoalObj: any = null;
+          let goalPayload: any = null;
+          if (pkOutcome === "goal") {
+            goalPayload = {
+              major_event_id: Number(majorRes.id),
+              team_season_id: Number(teamSeasonVal),
+              scorer_player_game_id: takerPgId,
+              assist_player_game_id: null,
+              defending_gk_player_game_id: defendingGkPlayerGameId,
+              opponent_jersey_number: isOpp && oppPkTakerJersey ? Number(oppPkTakerJersey) : null,
+              is_own_goal: false,
+              goal_types: JSON.stringify(["penalty_kick"]),
+            };
+
+            const goalRes = await fetch(`/api/game_events_goals`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(goalPayload),
+            }).then((r) => r.json());
+
+            if (goalRes?.id) {
+              createdGoalId = Number(goalRes.id);
+              newGoalObj = {
+                ...goalPayload,
+                id: Number(goalRes.id),
+                goal_id: Number(goalRes.id),
+                game_time: gameTimeSeconds,
+                period: game.currentPeriodIndex + 1,
+              };
+            }
+          }
+
+          // 3. Persist penalty record linked to major_event_id and created goal_id
+          const penaltyPayload = {
+            major_event_id: Number(majorRes.id),
+            team_season_id: Number(teamSeasonVal),
+            shooter_player_game_id: takerPgId,
+            opponent_jersey_number: isOpp && oppPkTakerJersey ? Number(oppPkTakerJersey) : null,
+            outcome: pkOutcome,
+            goal_id: createdGoalId,
+          };
+
+          const pkRes = await fetch(`/api/game_events_penalties`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(penaltyPayload),
+          }).then((r) => r.json());
+
+          if (pkRes?.id) {
+            useGameStore.getState().replacePenaltyEvent(
+              tempPkId,
+              {
+                ...penaltyPayload,
+                id: Number(pkRes.id),
+                penalty_id: Number(pkRes.id),
+              } as any,
+              tempMajorId,
+              {
+                id: Number(majorRes.id),
+                game_id: Number(game.game_id || game.id),
+                period: game.currentPeriodIndex + 1,
+                event_type: "penalty",
+                game_time: gameTimeSeconds,
+                clock_should_run: stopClock ? 0 : 1,
+                details: pkNotes || `Penalty Kick (${pkOutcome.toUpperCase()})`,
+                start_time: Date.now(),
+                end_time: stopClock ? null : gameTimeSeconds,
+              } as any,
+              tempGoalId,
+              newGoalObj
+            );
+
+            saveGameCache(
+              game.game_id || game.id || "",
+              useGameStore.getState().game,
+              useGamePlayersStore.getState().players
+            );
+          }
+        } catch (err: any) {
+          console.warn("Error persisting penalty kick to server, queueing offline fallback:", err);
+          enqueueOfflineAction("penalty", "game_events_penalties", "POST", {
+            majorPayload: {
               game_id: Number(game.game_id || game.id),
               period: game.currentPeriodIndex + 1,
               event_type: "penalty",
               game_time: gameTimeSeconds,
               clock_should_run: stopClock ? 0 : 1,
               details: pkNotes || `Penalty Kick (${pkOutcome.toUpperCase()})`,
-              end_time: stopClock ? null : gameTimeSeconds,
-            }),
-          }).then((r) => r.json());
-
-          if (majorRes?.id) {
-            await fetch(`/api/game_events_penalties`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                major_event_id: Number(majorRes.id),
-                team_season_id: Number(teamSeasonVal),
-                shooter_player_game_id: takerPgId,
-                opponent_jersey_number: isOpp && oppPkTakerJersey ? Number(oppPkTakerJersey) : null,
-                outcome: pkOutcome,
-                goal_id: createdGoalId,
-              }),
-            });
-          }
-        } catch (err: any) {
-          console.error("Error persisting penalty kick in background:", err);
+            },
+            penaltyPayload: {
+              team_season_id: Number(teamSeasonVal),
+              shooter_player_game_id: takerPgId,
+              opponent_jersey_number: isOpp && oppPkTakerJersey ? Number(oppPkTakerJersey) : null,
+              outcome: pkOutcome,
+            },
+            goalPayload: pkOutcome === "goal" ? {
+              team_season_id: Number(teamSeasonVal),
+              scorer_player_game_id: takerPgId,
+              assist_player_game_id: null,
+              defending_gk_player_game_id: defendingGkPlayerGameId,
+              opponent_jersey_number: isOpp && oppPkTakerJersey ? Number(oppPkTakerJersey) : null,
+              is_own_goal: false,
+              goal_types: JSON.stringify(["penalty_kick"]),
+            } : null,
+          });
         }
       })();
     } catch (err: any) {

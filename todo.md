@@ -715,6 +715,143 @@ We will overhaul the live tracking workspace at `/gamestats/[teamSeasonId]/[id]/
 
 ---
 
+## Step 36: Configurable Multi-Variant Standings & Dynamic Tie-Breaker Engine
+
+- [x] **36.1 Declarative Standings & Tie-Breaker Types & Ruleset Schema (`@/lib/types/standings.ts`)**
+  - [x] **Configurable Point Systems & Match Scoring**:
+    - Fully configurable point systems per competition/division: standard 3-1-0, 4-1-0, 2-1-0, and US Youth 10-point system (6 for win, 3 for tie, 0 for loss).
+    - Overtime and penalty shootout point variants: distinct point values for regulation win, OT win, shootout win, shootout loss, OT loss, and regulation loss.
+    - Bonus & penalty points: goal bonus points per goal scored with configurable cap (e.g. 1 pt per goal up to max 3), shutout bonus points with toggle for `requireWinForShutout` (clean sheet win vs 0-0 draw), and fair play card deductions (yellow/red card point penalties).
+    - Forfeit handling: configurable forfeit scorelines (e.g. 3-0, 1-0) and forfeit standings point awards/deductions.
+  - [x] **Fully Customizable & Storeable Tie-Breaker Order (No Hardcoded Sequence)**:
+    - Zero hardcoded tie-breaker precedence. Tie-breaker criteria, ordering, and priorities are stored declaratively per league/division node.
+    - Ability to save, repeat, and apply saved rulesets across divisions and seasons.
+    - Provide pre-configured "Suggested Most Likely Configurations" as one-click templates (FIFA Standard, USYS Youth 10-Point Tournament, High School NFHS Conference, Collegiate/Pro Shootout, Points-Per-Game).
+  - [x] **Independent Per-Criterion Min/Max & Constraint Schema (`TieBreakerCriterionConfig`)**:
+    - Configure min/max caps independently **per individual criterion** in the pipeline rather than as a single global rule.
+    - Supports sequences that count caps early and uncapped metrics later (e.g. Criterion 1: Goal Differential capped at max +4 per game; Criterion 4: Uncapped Goal Differential; Criterion 5: Uncapped Goals For).
+    - Scope options per criterion: `ALL_MATCHES`, `DIVISION_ONLY`, or `COMMON_OPPONENTS_ONLY`.
+  - [x] **Configurable 3+ Multi-Team Tie Resolution Options**:
+    - Provide explicit configurable policies when 3 or more teams are tied:
+      - `COMPLETELY_ELIMINATE_H2H`: Completely eliminate/bypass Head-to-Head whenever 3+ teams are tied, jumping directly to subsequent criteria.
+      - `REQUIRE_COMPLETE_ROUND_ROBIN`: Bypass Head-to-Head only if not all tied teams played each other; apply H2H if all tied teams played an equal number of head-to-head matches.
+      - `MINI_TABLE`: Construct an isolated sub-standings table among tied teams.
+      - `CASCADE_AND_RESTART`: When a criterion separates one team (highest seed won or lowest seed dropped), restart remaining tied teams from Criterion 1 (Head-to-Head).
+      - `CONTINUOUS_PIPELINE`: Continue down the priority sequence without restarting.
+
+- [x] **36.2 Pure Standings Engine & Recursive Tie-Breaker Calculator (`@/lib/standings/standingsEngine.ts`)**
+  - [x] **Base Stats Calculation**: Accumulate GP, W, L, D, GF, GA, GD, base points, bonus points, clean sheets, and card penalties according to active point configuration.
+  - [x] **Recursive Pipeline Sorter**: Implement recursive multi-team tie-breaker resolution executing the configured array of criteria in order without hardcoded precedence.
+  - [x] **Common / Like Opponents Evaluator**: Extract the intersection of opponents ($\text{Opponents}(A) \cap \text{Opponents}(B)$) to calculate records strictly against common opponents for unbalanced schedules.
+  - [x] **Audit Trail & Explanation Tree**: Return detailed human-readable explanations for every resolved tie (e.g. *"Team A ranked over Team B via Head-to-Head (1-0 win on Sep 14)"* or *"3-way tie broken via Goal Differential (+6 vs +3 vs -1) with H2H eliminated"*), powerable by UI tooltips.
+  - [x] **Unit Tests (`src/lib/standings/__tests__/standingsEngine.test.ts`)**: Comprehensive test suite covering 2-team H2H, 3-team circular ties, 3-team H2H elimination, per-criterion GD caps, 10-point bonus systems, and common opponents.
+
+- [x] **36.3 Database & Ruleset Persistence (`league_nodes`, `leagues`)**
+  - [x] Store `standings_ruleset` as strongly-typed JSON on `league_nodes` and `leagues` (using `match_rules` or dedicated JSON column).
+  - [x] Implement inheritance: Division subnodes inherit parent league/tournament ruleset by default, with option to override.
+  - [x] Build server actions in `league-actions.ts` to save, update, duplicate, and apply ruleset templates across divisions.
+
+- [x] **36.4 Standings Admin Configuration UI & Reordering Component**
+  - [x] Build interactive Ruleset Editor modal/card in League & Tournament Admin (`/admin/leagues/[id]`):
+    - Preset Selector: One-click "Suggest Most Likely Configuration" loader.
+    - Drag-and-drop or Up/Down reorderable Tie-Breaker Pipeline list.
+    - Per-criterion constraint controls (toggle H2H 3+ elimination, per-game GD/GF caps, common opponents filter).
+    - Point system customization cards (win/tie/loss, bonus points, shutout rules).
+    - "Save as Template" / "Apply to All Divisions" bulk actions.
+
+- [x] **36.5 Public Standings & Division Views Integration**
+  - [x] Update `getTeamSeasonRecords` and `LeaguePageClient.tsx` to utilize the engine and render dynamic columns based on active ruleset (e.g. Bonus, Shutout, Points Per Game).
+  - [x] Add interactive Tiebreaker Badges / Tooltips showing the exact reason teams are positioned above/below tied competitors.
+
+---
+
+## Step 37: Postseason Advancement, Playoff Seeding & Multi-Pool Qualification Engine (Deep Dive)
+
+- [x] **37.1 Postseason Qualification & Playoff Ruleset Schema (`@/lib/types/qualification.ts`)**
+  - [x] **Advancement Structures**:
+    - Direct qualification: Top $N$ teams per group/division advance (e.g., Top 2 from Group A and Group B).
+    - Wildcard qualification: Best overall non-qualifying teams across multiple groups/divisions advance (e.g., 2 wildcards).
+    - Multi-flight advancing: Top 2 advance to "Championship / Gold Flight", 3rd-4th advance to "Consolation / Silver Flight".
+    - Promotion & Relegation lines: Highlighting promotion zones (green) and relegation zones (red) in league tables.
+  - [x] **Uneven Group Size Normalization Rules**:
+    - Configure handling when groups have unequal team counts (e.g., Group A has 4 teams, Group B has 5 teams):
+      - *Drop Results Against Last Place*: Exclude matches played against the 5th-place team when evaluating wildcard seeding (FIFA / UEFA / Olympic standard).
+      - *Points Per Game (PPG) / Percentage*: Rank wildcards by PPG, average GD per game, and average GF per game.
+  - [x] **Cross-Group Tie-Breaking Priority**:
+    - Configurable criteria for comparing teams from different groups (where direct H2H is impossible):
+      - Group Rank (e.g. all 2nd place teams ranked ahead of all 3rd place teams).
+      - Total Points or Points Per Game.
+      - Goal Differential (capped or uncapped).
+      - Goals For (capped or uncapped).
+      - Disciplinary points / Fair play.
+      - Coin toss / Random draw.
+  - [x] **Bracket Crossover Seeding & Auto-Populating Knockout Matchups**:
+    - Define bracket matchup mapping patterns:
+      - Standard crossover (e.g., 1st Group A vs 2nd Group B; 1st Group B vs 2nd Group A).
+      - Re-seeding / Flexible pairings based on wildcard group origin (preventing teams from the same group meeting in quarterfinals).
+    - Integrated with `TournamentScheduleView.tsx` "Resolve Seedings" action and `previewKnockoutPlaceholders` to seamlessly seed bracket games as group stage results are recorded.
+
+- [x] **37.2 Standings Visual Qualification Indicators & Admin Controls**
+  - [x] Visual qualification cutoff bars, color accents, and status badges (`"Clinched Division"`, `"Clinched Playoff"`, `"Eliminated"`, `"Wildcard"`) on public standings (`LeaguePageClient.tsx`).
+  - [x] Interactive Seeding & Advancement Preview modal for tournament directors showing live bracket projections and scenarios (`TournamentScheduleView.tsx`).
+
+---
+
+## Step 38: Standings Mathematical Projections, Clinching/Elimination Math & Interactive "What-If" Scenario Sandbox
+
+- [x] **38.1 Early-Season Naive Projected Bounds (Max / Min Points & Finish Range)**
+  - [x] **Points Ceiling & Floor Calculator**:
+    - Compute `Max Possible Points` = Current Points + (Remaining Games $\times$ Max Available Points per match, including possible bonus points).
+    - Compute `Min Possible Points` = Current Points + (Remaining Games $\times$ Min Points per loss / deductions).
+  - [x] **Unconstrained Finish Range**:
+    - Compute `Highest Possible Finish` = 1 + Count of teams whose current points already strictly exceed this team's Max Possible Points.
+    - Compute `Lowest Possible Finish` = Total Teams - Count of teams whose Max Possible Points cannot catch this team's Min Possible Points.
+  - [x] **UI Presentation**:
+    - Built toggleable `[Show Projections]` mode on standings table displaying `GR` (Games Remaining), `Max Pts`, `Proj. Finish` (e.g. `1st - 2nd`, `3rd`), and leader Magic Number `M#`.
+
+- [ ] **38.2 Schedule-Constrained Collision Engine (Head-to-Head & Mutual Exclusion Graph)**
+  - [ ] **Head-to-Head Point Collision**:
+    - Account for remaining fixtures where contenders play each other (points conservation rule: both teams cannot concurrently receive maximum win points).
+  - [ ] **Multi-Team Point Distribution Graph**:
+    - Analyze sub-graphs of remaining matches among 3+ teams fighting for playoff/relegation cutoffs to calculate the true mathematical upper and lower bounds.
+  - [ ] **Refined Clinch/Elimination Thresholds**:
+    - Tighten the finish range as remaining schedule converges towards season finale.
+
+- [ ] **38.3 Clinching & Elimination Detection ("Magic Numbers" & Dynamic Badges)**
+  - [ ] **League & Tournament Dynamics Integration**:
+    - Evaluate clinching and elimination against active advancement targets from Step 37 (Division Title, Direct Playoff Spot, Wildcard Advancement, Relegation Survival).
+  - [ ] **Magic Number Calculator**:
+    - Calculate the exact number of points needed by Team A (or dropped by closest chaser Team B) to guarantee a specific rank or advancement position:
+      $$\text{Magic Number} = (\text{Games Remaining}_B \times \text{Pts/Win}) + \text{Pts}_B - \text{Pts}_A + 1$$
+      (adjusted for active tie-breaker advantages).
+  - [ ] **Status Badges & Symbols on Standings**:
+    - `"c-div"` / `"y"`: Clinched Division / Conference Championship.
+    - `"c-playoff"` / `"x"`: Clinched Postseason Berth / Advancement.
+    - `"c-seed1"` / `"z"`: Clinched #1 Overall Seed / Home-Field Advantage.
+    - `"e"`: Mathematically eliminated from division championship contention.
+    - `"e-playoff"`: Mathematically eliminated from postseason/advancement contention.
+    - Tooltips displaying the exact mathematical scenario (e.g., *"Eliminated: Maximum points (18) cannot reach 4th place (current 19 pts)"*).
+
+- [ ] **38.4 Interactive "What-If" Standings Scenario Simulator Page (`/leagues/[leagueId]/scenarios`)**
+  - [ ] **Dedicated What-If Sandbox Interface**:
+    - Accessible via a dedicated tab on Division / League pages (`[Standings] [Schedule] [What-If Simulator]`).
+    - Displays all remaining unplayed fixtures grouped by matchday / week with interactive outcome controls:
+      - 1-Click Outcome Buttons: `[Home Win]`, `[Draw]`, `[Away Win]`.
+      - Optional Exact Score inputs for goal differential and bonus point simulations.
+  - [ ] **Real-Time Client-Side Re-Calculation**:
+    - Instant reactive re-computation using the pure Standings & Tie-Breaker Engine (`@/lib/standings/standingsEngine.ts`).
+    - Side-by-side or animated standings reordering with rank shift indicators (`▲ +2`, `▼ -1`, `=`).
+    - Dynamic re-evaluation of clinching/elimination badges based on simulated outcomes.
+  - [ ] **Smart Scenario Presets**:
+    - **"Best Case for [Team]"**: Automatically simulates remaining results to maximize selected team's finish.
+    - **"Worst Case for [Team]"**: Automatically simulates results that minimize selected team's finish.
+    - **"Table Leader Win-Out"**: Simulates favorite teams winning remaining games.
+    - **"Reset to Live"**: Restores live actual results with one click.
+  - [ ] **Scenario Sharing & Export**:
+    - Export simulated scenario to PDF or copy URL with encoded outcome state (`?sim=...`) so coaches, players, and directors can share "What-If" playoff paths.
+
+---
+
 ## Future Milestone: Legacy MS Access Database Features & Historical Data Migration (`IHS Girls Soccer - Most Recent.accdb`)
 
 > **Note**: Some underlying schema models and UI views have been built in Steps 25, 30, 33, and 35; however, importing the historical `.accdb`-exclusive tables and remaining high-school-specific schemas below are the next items on the roadmap.

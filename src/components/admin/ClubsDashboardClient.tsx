@@ -16,6 +16,7 @@ import { getEffectiveRoles } from "@/lib/roles";
 import { formatGenderDisplay } from "@/lib/utils/gender";
 import type { Role } from "@/components/entities/types";
 import { deriveClubAbbreviation } from "@/lib/utils/teamName";
+import { getOrganizationTypeConfig } from "@/lib/types/organization";
 
 interface ClubRecord {
   id: number;
@@ -318,7 +319,7 @@ export default function ClubsDashboardClient({
                     <div className="min-w-0 flex-1">
                       <span className="text-xs truncate block">{club.name}</span>
                       <span className="text-[10px] text-muted font-normal block truncate">
-                        {club.type === "high_school" ? "High School" : "Soccer Club"}{" "}
+                        {getOrganizationTypeConfig(club.type).shortLabel}{" "}
                         {club.abbreviation ? `(${club.abbreviation})` : ""}
                       </span>
                     </div>
@@ -369,7 +370,7 @@ export default function ClubsDashboardClient({
                     </h2>
                   </div>
                   <p className="text-xs text-muted font-medium pl-6">
-                    {selectedClub.type === "high_school" ? "High School Division" : "Club Organization"}
+                    {getOrganizationTypeConfig(selectedClub.type).label}
                     {selectedClub.foundedYear ? ` • Founded in ${selectedClub.foundedYear}` : ""}
                     {selectedClub.location ? ` • Located: ${selectedClub.location}` : ""}
                   </p>

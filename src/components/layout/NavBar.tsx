@@ -19,6 +19,8 @@ import MobileBackdrop from "./MobileBackdrop";
 import SidebarHeader from "./SidebarHeader";
 import ViewSwitcher from "./ViewSwitcher";
 import ClubTypeSelector from "./ClubTypeSelector";
+import { matchesOrganizationType } from "@/lib/types/organization";
+import { useAppModeStore } from "@/stores/appModeStore";
 import ClubSelector from "./ClubSelector";
 import SidebarSeasonSelector from "./SidebarSeasonSelector";
 import SidebarTeamSelector from "./SidebarTeamSelector";
@@ -129,14 +131,9 @@ export default function NavBar({ user }: NavBarProps) {
     const hasAccessibleTeamInSeason = accessibleTeams.some((t) => t.seasonId === s.id);
     if (!hasAccessibleTeamInSeason && accessibleTeams.length > 0) return false;
 
-    if (selectedClubType === "high_school") {
+    if (selectedClubType) {
       const match = accessibleTeams.some(
-        (t) => t.seasonId === s.id && t.clubType === "high_school"
-      );
-      if (!match) return false;
-    } else if (selectedClubType === "club") {
-      const match = accessibleTeams.some(
-        (t) => t.seasonId === s.id && (t.clubType === "club" || !t.clubType)
+        (t) => t.seasonId === s.id && matchesOrganizationType(t.clubType, selectedClubType)
       );
       if (!match) return false;
     }
@@ -152,12 +149,8 @@ export default function NavBar({ user }: NavBarProps) {
   });
 
   const filteredClubsByType = accessibleClubs.filter((c) => {
-    if (!selectedClubType) {
-      // pass
-    } else if (selectedClubType === "high_school") {
-      if (c.type !== "high_school") return false;
-    } else if (selectedClubType === "club") {
-      if (c.type && c.type !== "club") return false;
+    if (selectedClubType && !matchesOrganizationType(c.type, selectedClubType)) {
+      return false;
     }
 
     if (selectedSeasonId) {
@@ -171,10 +164,7 @@ export default function NavBar({ user }: NavBarProps) {
   });
 
   const filteredTeamsForSelect = accessibleTeams.filter((t) => {
-    const matchType =
-      !selectedClubType ||
-      (selectedClubType === "high_school" && t.clubType === "high_school") ||
-      (selectedClubType === "club" && (t.clubType === "club" || !t.clubType));
+    const matchType = matchesOrganizationType(t.clubType, selectedClubType);
     const matchClub = selectedClubId ? t.clubId === Number(selectedClubId) : true;
     const matchSeason = selectedSeasonId ? t.seasonId === Number(selectedSeasonId) : true;
     return matchType && matchClub && matchSeason;
@@ -182,17 +172,13 @@ export default function NavBar({ user }: NavBarProps) {
 
   const handleClubTypeChange = (newType: string) => {
     setSelectedClubType(newType);
-    if (typeof window !== "undefined") {
-      if (newType) localStorage.setItem("soccer_sidepanel_club_type", newType);
-      else localStorage.removeItem("soccer_sidepanel_club_type");
-    }
+    useAppModeStore.getState().setActiveMode(newType);
     setSelectedClubId("");
     if (newType && selectedSeasonId) {
       const seasonHasTeamsOfType = accessibleTeams.some(
         (t) =>
           t.seasonId === Number(selectedSeasonId) &&
-          ((newType === "high_school" && t.clubType === "high_school") ||
-            (newType === "club" && (t.clubType === "club" || !t.clubType)))
+          matchesOrganizationType(t.clubType, newType)
       );
       if (!seasonHasTeamsOfType) {
         setSelectedSeasonId("");

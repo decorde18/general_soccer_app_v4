@@ -8,6 +8,9 @@ import { leagueSchema } from "@/lib/validations/schemas";
 import { normalizeGender } from "@/lib/utils/gender";
 import type { GameSettings } from "@/types/game";
 import { SYSTEM_DEFAULT_GAME_SETTINGS } from "@/lib/utils/gameRules";
+import { isTbdOrSeedTeam } from "@/lib/utils/locationUtils";
+import { evaluateMultiGroupQualification } from "@/lib/standings/qualificationEngine";
+import { DEFAULT_PLAYOFF_PRESETS, type GroupStandingsInput } from "@/lib/types/qualification";
 
 export async function createLeague(data: Record<string, string>) {
   await verifyAdmin();
@@ -598,7 +601,197 @@ export async function getLeagueGames(leagueId: number, seasonId?: number) {
 /**
  * Server Action: Resolve knockout / playoff placeholder team matches based on group standings
  */
+/**
+ * Server Action: Preview playoff qualification and knockout seedings without committing writes
+ */
+export async function previewKnockoutPlaceholders(leagueId: number, seasonId?: number) {
+  // 1. Find all group nodes for this league
+  const groupNodes = await prisma.league_nodes.findMany({
+    where: {
+      league_id: leagueId,
+      OR: [
+        { node_type: "group" },
+        { name: { contains: "Group" } },
+        { name: { contains: "Pool" } },
+      ],
+    },
+    include: {
+      league_node_seasons: {
+        include: {
+          team_league_enrollments: {
+            include: {
+              team_seasons: {
+                include: { teams: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (groupNodes.length === 0) {
+    return { success: false, message: "No group or pool nodes found for this league." };
+  }
+
+  const groupInputs: GroupStandingsInput[] = [];
+
+  for (const node of groupNodes) {
+    const lns = seasonId 
+      ? node.league_node_seasons.find((s) => s.season_id === seasonId)
+      : node.league_node_seasons[0];
+
+    if (!lns) continue;
+
+    const standings = await getTeamSeasonRecords(lns.id);
+    const games = await prisma.games.findMany({
+      where: {
+        game_league_nodes: { some: { league_node_id: node.id } },
+        status: "completed",
+      },
+      include: {
+        game_events_major: {
+          include: {
+            game_events_goals: true,
+          },
+        },
+      },
+    });
+
+    const parsedGames = games.map((g) => {
+      let homeScore = 0;
+      let awayScore = 0;
+      g.game_events_major?.forEach((major: any) => {
+        major.game_events_goals?.forEach((goal: any) => {
+          if (goal.team_season_id === g.home_team_season_id) {
+            homeScore++;
+          } else {
+            awayScore++;
+          }
+        });
+      });
+      return {
+        id: g.id,
+        homeTeamId: g.home_team_season_id,
+        awayTeamId: g.away_team_season_id,
+        homeScore,
+        awayScore,
+        status: g.status || "completed",
+      };
+    });
+
+    groupInputs.push({
+      groupId: node.id,
+      groupName: node.name,
+      standings: standings.map((s, idx) => ({
+        rank: idx + 1,
+        teamId: s.teamSeasonId,
+        teamName: s.teamName,
+        clubName: s.clubName,
+        gamesPlayed: s.gamesPlayed,
+        wins: s.wins,
+        losses: s.losses,
+        draws: s.draws,
+        regWins: 0,
+        regLosses: 0,
+        otWins: 0,
+        otLosses: 0,
+        pkWins: 0,
+        pkLosses: 0,
+        goalsFor: s.goalsFor,
+        goalsAgainst: s.goalsAgainst,
+        goalDifference: s.goalsFor - s.goalsAgainst,
+        points: s.points,
+        pointsPerGame: s.gamesPlayed > 0 ? s.points / s.gamesPlayed : 0,
+        bonusPoints: s.bonusPoints || 0,
+        shutouts: s.shutouts || 0,
+        yellowCards: 0,
+        redCards: 0,
+        disciplinaryPoints: s.disciplinaryPoints || 0,
+      })),
+      games: parsedGames,
+    });
+  }
+
+  const allLeagueGames = await prisma.games.findMany({
+    where: {
+      OR: [
+        { season_id: seasonId },
+        { game_league_nodes: { some: { league_node_seasons: { league_nodes: { league_id: leagueId } } } } },
+      ],
+    },
+    include: {
+      team_seasons_games_home_team_season_idToteam_seasons: {
+        include: { teams: true },
+      },
+      team_seasons_games_away_team_season_idToteam_seasons: {
+        include: { teams: true },
+      },
+    },
+  });
+
+  const placeholderGames = allLeagueGames
+    .filter((g) => {
+      const homeName = g.team_seasons_games_home_team_season_idToteam_seasons?.teams?.team_name || "";
+      const awayName = g.team_seasons_games_away_team_season_idToteam_seasons?.teams?.team_name || "";
+      return isTbdOrSeedTeam(homeName) || isTbdOrSeedTeam(awayName);
+    })
+    .map((g) => ({
+      id: g.id,
+      homePlaceholder: g.team_seasons_games_home_team_season_idToteam_seasons?.teams?.team_name || "",
+      awayPlaceholder: g.team_seasons_games_away_team_season_idToteam_seasons?.teams?.team_name || "",
+    }));
+
+  const qualification = evaluateMultiGroupQualification(
+    groupInputs,
+    DEFAULT_PLAYOFF_PRESETS.TOP_2_ADVANCE_CROSSOVER,
+    placeholderGames,
+  );
+
+  return { success: true, qualification };
+}
+
+/**
+ * Server Action: Resolve knockout / playoff placeholder team matches based on group standings
+ */
 export async function resolveKnockoutPlaceholders(leagueId: number, seasonId?: number) {
+  await verifyAdmin();
+
+  // Run structured multi-group qualification engine first
+  const preview = await previewKnockoutPlaceholders(leagueId, seasonId);
+  if (!preview.success || !preview.qualification) {
+    return { success: false, message: preview.message || "No group nodes found." };
+  }
+
+  let resolvedCount = 0;
+
+  // 1. Apply resolutions from the qualification engine
+  if (preview.qualification.bracketResolutions && preview.qualification.bracketResolutions.length > 0) {
+    for (const res of preview.qualification.bracketResolutions) {
+      const updateData: any = {};
+      if (res.resolvedHomeTeam) {
+        updateData.home_team_season_id = res.resolvedHomeTeam.teamId;
+      }
+      if (res.resolvedAwayTeam) {
+        updateData.away_team_season_id = res.resolvedAwayTeam.teamId;
+      }
+
+      if (Object.keys(updateData).length > 0) {
+        await prisma.games.update({
+          where: { id: res.gameId },
+          data: updateData,
+        });
+        resolvedCount++;
+      }
+    }
+  }
+
+  revalidatePath(`/leagues/${leagueId}`);
+  revalidatePath("/admin/leagues");
+  return { success: true, resolvedCount, message: `Successfully resolved ${resolvedCount} knockout match slots!` };
+}
+
+export async function legacyResolveKnockoutPlaceholders(leagueId: number, seasonId?: number) {
   await verifyAdmin();
 
   // Find all group nodes for this league
@@ -727,4 +920,50 @@ export async function resolveKnockoutPlaceholders(leagueId: number, seasonId?: n
   revalidatePath(`/leagues/${leagueId}`);
   revalidatePath("/admin/leagues");
   return { success: true, resolvedCount, message: `Successfully updated ${resolvedCount} knockout match slots!` };
+}
+
+
+export async function getLeagueStandingsRuleset(leagueId: number) {
+  const lId = Number(leagueId);
+  const { resolveStandingsRuleset } = await import("@/lib/standings/resolveStandingsRuleset");
+  return resolveStandingsRuleset(null, lId);
+}
+
+export async function updateLeagueStandingsRuleset(
+  leagueId: number,
+  standingsRuleset: any | null,
+) {
+  const { verifyAdmin } = await import("@/lib/auth/auth-utils");
+  await verifyAdmin();
+  const lId = Number(leagueId);
+  if (!lId) throw new Error("League ID required");
+
+  const existing = await prisma.leagues.findUnique({
+    where: { id: lId },
+    select: { match_rules: true },
+  });
+
+  let currentRulesObj: any = {};
+  if (existing?.match_rules) {
+    try {
+      currentRulesObj = JSON.parse(existing.match_rules);
+    } catch {}
+  }
+
+  if (standingsRuleset) {
+    currentRulesObj.standingsRuleset = standingsRuleset;
+  } else {
+    delete currentRulesObj.standingsRuleset;
+  }
+
+  await prisma.leagues.update({
+    where: { id: lId },
+    data: {
+      match_rules: JSON.stringify(currentRulesObj),
+    },
+  });
+
+  revalidatePath("/admin/leagues");
+  revalidatePath("/leagues");
+  return { success: true };
 }

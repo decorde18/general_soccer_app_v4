@@ -86,4 +86,86 @@ describe("League Node Hierarchy Path Parsing", () => {
     expect(sorted[0].league_node_seasons.league_node_id).toBe(109);
     expect(sorted[0].league_node_seasons.league_nodes.name).toBe("U11/U12 Girls Yellow");
   });
+
+  it("resolves targetNodeIds and targetNodeSeasonIds across conference parent and child subnodes", () => {
+    // Conference parent (ECNL RL Ohio Valley) with subnodes (South, North)
+    const conferenceNode = {
+      id: 50,
+      name: "ECNL RL Ohio Valley",
+      parent_id: null,
+      other_league_nodes: [{ id: 51 }, { id: 52 }], // has children
+    };
+
+    const subnodeSouth = {
+      id: 51,
+      name: "South",
+      parent_id: 50,
+      other_league_nodes: [],
+    };
+
+    const subnodeNorth = {
+      id: 52,
+      name: "North",
+      parent_id: 50,
+      other_league_nodes: [],
+    };
+
+    const nodeSeasons = [
+      { id: 500, league_node_id: 50 },
+      { id: 501, league_node_id: 51 },
+      { id: 502, league_node_id: 52 },
+    ];
+
+    // Simulating getTeamSeasonRecords node hierarchy tree resolution
+    function resolveConferenceHierarchy(
+      targetNodeId: number,
+      allNodes: typeof conferenceNode[],
+      allNodeSeasons: typeof nodeSeasons
+    ) {
+      const node = allNodes.find((n) => n.id === targetNodeId);
+      if (!node) return { targetNodeIds: [targetNodeId], targetNodeSeasonIds: [], enrollmentNodeSeasonIds: [] };
+
+      const isParentConference = node.other_league_nodes.length > 0;
+      let targetNodeIds: number[] = [node.id];
+
+      if (isParentConference) {
+        // Collect conference parent and all child subnodes
+        const childIds = allNodes.filter((n) => n.parent_id === node.id).map((n) => n.id);
+        targetNodeIds = Array.from(new Set([node.id, ...childIds]));
+      } else if (node.parent_id) {
+        // Child subnode: include parent conference node for games
+        targetNodeIds = Array.from(new Set([node.id, node.parent_id]));
+      }
+
+      const targetNodeSeasonIds = allNodeSeasons
+        .filter((ns) => targetNodeIds.includes(ns.league_node_id))
+        .map((ns) => ns.id);
+
+      // STRICT: Leaf division nodes ONLY pull teams directly enrolled in that division
+      const targetLns = allNodeSeasons.find((ns) => ns.league_node_id === targetNodeId);
+      const enrollmentNodeSeasonIds = isParentConference
+        ? targetNodeSeasonIds
+        : targetLns
+        ? [targetLns.id]
+        : [];
+
+      return { targetNodeIds, targetNodeSeasonIds, enrollmentNodeSeasonIds };
+    }
+
+    const allNodes = [conferenceNode, subnodeSouth, subnodeNorth];
+
+    // Querying at Conference level:
+    const confRes = resolveConferenceHierarchy(50, allNodes, nodeSeasons);
+    expect(confRes.targetNodeIds).toEqual(expect.arrayContaining([50, 51, 52]));
+    expect(confRes.targetNodeSeasonIds).toEqual(expect.arrayContaining([500, 501, 502]));
+    expect(confRes.enrollmentNodeSeasonIds).toEqual(expect.arrayContaining([500, 501, 502]));
+
+    // Querying at South subnode level:
+    const southRes = resolveConferenceHierarchy(51, allNodes, nodeSeasons);
+    // Includes South and parent conference for games
+    expect(southRes.targetNodeIds).toEqual(expect.arrayContaining([50, 51]));
+    expect(southRes.targetNodeIds).not.toContain(52);
+    // STRICT: Only enrolls teams belonging to South (501), NOT North (502)
+    expect(southRes.enrollmentNodeSeasonIds).toEqual([501]);
+  });
 });

@@ -18,6 +18,7 @@ import {
   AlertCircle,
   ExternalLink,
   Sliders,
+  Filter,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -40,8 +41,21 @@ import {
 import {
   createTeamEnrollment,
   deleteTeamEnrollment,
+  moveTeamEnrollment,
+  batchMoveTeamEnrollments,
 } from "@/lib/actions/teamEnrollment-actions";
 import MatchSettingsAccordions from "@/components/game/MatchSettingsAccordions";
+import StandingsRulesModal from "@/components/admin/StandingsRulesModal";
+import type { StandingsRuleset } from "@/lib/types/standings";
+import {
+  getLeagueStandingsRuleset,
+  updateLeagueStandingsRuleset,
+} from "@/lib/actions/league-actions";
+import {
+  getLeagueNodeStandingsRuleset,
+  updateLeagueNodeStandingsRuleset,
+  applyStandingsRulesetToAllSubnodes,
+} from "@/lib/actions/leagueNode-actions";
 import type { GameSettings } from "@/types/game";
 import {
   SYSTEM_DEFAULT_GAME_SETTINGS,
@@ -81,6 +95,99 @@ interface TreeNode {
   record?: any;
 }
 
+import {
+  ORGANIZATION_TYPES,
+  PROGRAM_MODE_SHORT_OPTIONS,
+  normalizeOrganizationType,
+  matchesOrganizationType,
+  type OrganizationType,
+} from "@/lib/types/organization";
+import { useAppModeStore } from "@/stores/appModeStore";
+
+function getLeagueProgramTypes(
+  league: any,
+  enrollments?: any[],
+): OrganizationType[] {
+  const types = new Set<OrganizationType>();
+
+  if (league?.matchRules) {
+    try {
+      const parsed =
+        typeof league.matchRules === "string"
+          ? JSON.parse(league.matchRules)
+          : league.matchRules;
+      if (parsed?.programType === "all" || parsed?.programType === "both") {
+        ORGANIZATION_TYPES.forEach((t) => types.add(t.id));
+      } else if (parsed?.programType) {
+        types.add(normalizeOrganizationType(parsed.programType));
+      }
+    } catch (e) {}
+  }
+
+  if (enrollments && enrollments.length > 0) {
+    for (const enr of enrollments) {
+      if (enr.leagueId === league?.id && enr.clubType) {
+        types.add(normalizeOrganizationType(enr.clubType));
+      }
+    }
+  }
+
+  const text = `${league?.name || ""} ${league?.abbreviation || ""} ${
+    league?.governingBodyName || league?.governing_bodies?.name || ""
+  } ${league?.description || ""}`.toLowerCase();
+
+  if (
+    text.includes("world cup") ||
+    text.includes("fifa") ||
+    text.includes("uefa") ||
+    text.includes("concacaf") ||
+    text.includes("international") ||
+    text.includes("nations league") ||
+    text.includes("copa america")
+  ) {
+    types.add("international");
+  } else if (
+    text.includes("mls") ||
+    text.includes("nwsl") ||
+    text.includes("usl championship") ||
+    text.includes("premier league") ||
+    text.includes("la liga") ||
+    text.includes("bundesliga") ||
+    text.includes("serie a")
+  ) {
+    types.add("professional");
+  } else if (
+    text.includes("ncaa") ||
+    text.includes("college") ||
+    text.includes("university") ||
+    text.includes("naia") ||
+    text.includes("njcaa")
+  ) {
+    types.add("college");
+  } else if (
+    text.includes("high school") ||
+    text.includes("tssaa") ||
+    text.includes("nfhs") ||
+    text.includes("athletic association") ||
+    text.includes("secondary school")
+  ) {
+    types.add("high_school");
+  } else if (
+    text.includes("amateur") ||
+    text.includes("upsl") ||
+    text.includes("npsl") ||
+    text.includes("sunday league")
+  ) {
+    types.add("amateur");
+  }
+
+  if (types.size === 0) {
+    types.add("club");
+  }
+
+  return Array.from(types);
+}
+
 export default function LeaguesStructureClient({
   leaguesData,
   leagueNodesOptionsData,
@@ -96,6 +203,22 @@ export default function LeaguesStructureClient({
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>(
     defaultSeasonId || seasonsData[0]?.value || "",
   );
+
+  // Program Type state ('club' | 'high_school' | '')
+  const [selectedProgramType, setSelectedProgramType] = useState<string>("");
+
+  // Sync with localStorage after mount to prevent SSR hydration mismatch
+  useEffect(() => {
+    const saved = localStorage.getItem("soccer_sidepanel_club_type");
+    if (saved) {
+      setSelectedProgramType(saved);
+    }
+  }, []);
+
+  // Competition Type filter ('all' | 'leagues' | 'tournaments')
+  const [competitionTypeFilter, setCompetitionTypeFilter] = useState<
+    "all" | "leagues" | "tournaments"
+  >("all");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -115,6 +238,110 @@ export default function LeaguesStructureClient({
   const [activeRules, setActiveRules] = useState<GameSettings>(SYSTEM_DEFAULT_GAME_SETTINGS);
   const [inheritedRulesBackup, setInheritedRulesBackup] = useState<GameSettings>(SYSTEM_DEFAULT_GAME_SETTINGS);
   const [isSavingRules, setIsSavingRules] = useState(false);
+
+  // Move Team Modal State
+  const [isMoveTeamModalOpen, setIsMoveTeamModalOpen] = useState(false);
+  const [moveTargetTeam, setMoveTargetTeam] = useState<{ id: number; name: string } | null>(null);
+  const [selectedEnrollmentIds, setSelectedEnrollmentIds] = useState<number[]>([]);
+  const [targetDestinationNodeId, setTargetDestinationNodeId] = useState<string>("");
+  const [isMovingTeams, setIsMovingTeams] = useState(false);
+
+  const handleOpenMoveSingleTeam = (enrollmentId: number, teamName: string) => {
+    setMoveTargetTeam({ id: enrollmentId, name: teamName });
+    setSelectedEnrollmentIds([enrollmentId]);
+    setTargetDestinationNodeId("");
+    setIsMoveTeamModalOpen(true);
+  };
+
+  const handleOpenBatchMove = () => {
+    setMoveTargetTeam(null);
+    setTargetDestinationNodeId("");
+    setIsMoveTeamModalOpen(true);
+  };
+
+  const handleExecuteMoveTeams = async () => {
+    const destNodeId = Number(targetDestinationNodeId);
+    if (!destNodeId) {
+      toast.error("Please select a target division");
+      return;
+    }
+    if (selectedEnrollmentIds.length === 0) return;
+
+    try {
+      setIsMovingTeams(true);
+      if (selectedEnrollmentIds.length === 1) {
+        await moveTeamEnrollment(selectedEnrollmentIds[0], destNodeId);
+        toast.success("Team moved to division successfully");
+      } else {
+        await batchMoveTeamEnrollments(selectedEnrollmentIds, destNodeId);
+        toast.success(`Moved ${selectedEnrollmentIds.length} teams to division successfully`);
+      }
+      setSelectedEnrollmentIds([]);
+      setIsMoveTeamModalOpen(false);
+      router.refresh();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to move team to division");
+    } finally {
+      setIsMovingTeams(false);
+    }
+  };
+
+  // Standings & Tiebreaker Rules Modal State
+  const [isStandingsModalOpen, setIsStandingsModalOpen] = useState(false);
+  const [standingsTarget, setStandingsTarget] = useState<{
+    type: "league" | "node";
+    id: number;
+    name: string;
+    leagueId?: number;
+    inheritedFromName?: string;
+  } | null>(null);
+  const [activeStandingsRuleset, setActiveStandingsRuleset] = useState<StandingsRuleset | null>(null);
+
+  const handleOpenLeagueStandingsRules = async (leagueId: number) => {
+    const lRecord = leaguesRecords?.find((l) => l.id === leagueId);
+    const ruleset = await getLeagueStandingsRuleset(leagueId);
+    setStandingsTarget({
+      type: "league",
+      id: leagueId,
+      name: lRecord?.name || "League",
+      leagueId,
+      inheritedFromName: "System Preset",
+    });
+    setActiveStandingsRuleset(ruleset);
+    setIsStandingsModalOpen(true);
+  };
+
+  const handleOpenNodeStandingsRules = async (nodeRecord: any) => {
+    const ruleset = await getLeagueNodeStandingsRuleset(nodeRecord.id);
+    setStandingsTarget({
+      type: "node",
+      id: nodeRecord.id,
+      name: nodeRecord.name || "Division",
+      leagueId: nodeRecord.leagueId,
+      inheritedFromName: "Parent League",
+    });
+    setActiveStandingsRuleset(ruleset);
+    setIsStandingsModalOpen(true);
+  };
+
+  const handleSaveStandingsRules = async (ruleset: StandingsRuleset) => {
+    if (!standingsTarget) return;
+    if (standingsTarget.type === "league") {
+      await updateLeagueStandingsRuleset(standingsTarget.id, ruleset);
+    } else {
+      await updateLeagueNodeStandingsRuleset(standingsTarget.id, ruleset);
+    }
+    toast.success("Standings & tiebreaker rules saved successfully");
+    router.refresh();
+  };
+
+  const handleApplyStandingsRulesToAll = async (ruleset: StandingsRuleset) => {
+    if (!standingsTarget) return;
+    const lId = standingsTarget.leagueId || standingsTarget.id;
+    const res = await applyStandingsRulesetToAllSubnodes(lId, ruleset);
+    toast.success(`Applied standings ruleset to ${res.count} divisions`);
+    router.refresh();
+  };
 
   const handleOpenLeagueRules = (leagueId: number) => {
     const lRecord = leaguesRecords?.find((l) => l.id === leagueId);
@@ -231,6 +458,7 @@ export default function LeaguesStructureClient({
   const [leagueFormName, setLeagueFormName] = useState("");
   const [leagueFormAbbrev, setLeagueFormAbbrev] = useState("");
   const [leagueFormIsTournament, setLeagueFormIsTournament] = useState(false);
+  const [leagueFormProgramType, setLeagueFormProgramType] = useState<string>("club");
   const [leagueFormDescription, setLeagueFormDescription] = useState("");
   const [leagueFormRules, setLeagueFormRules] = useState<GameSettings>(SYSTEM_DEFAULT_GAME_SETTINGS);
   const [isCustomizeLeagueRulesOpen, setIsCustomizeLeagueRulesOpen] = useState(false);
@@ -298,10 +526,41 @@ export default function LeaguesStructureClient({
       name: l.label,
       leagueId: Number(l.value),
       children: rootsByLeague[Number(l.value)] || [],
+      record: leaguesRecords?.find((rec) => rec.id === Number(l.value)),
     }));
 
     return tree;
-  }, [leaguesData, leagueNodesRecords]);
+  }, [leaguesData, leagueNodesRecords, leaguesRecords]);
+
+  // Counts of competitions for active program type
+  const competitionCounts = useMemo(() => {
+    const programFiltered = fullTree.filter((l) => {
+      if (!selectedProgramType) return true;
+      const lRecord =
+        l.record || leaguesRecords?.find((rec) => rec.id === l.leagueId);
+      const progTypes = getLeagueProgramTypes(lRecord, teamEnrollmentsRecords);
+      return progTypes.includes(selectedProgramType as any);
+    });
+
+    let leagues = 0;
+    let tournaments = 0;
+    programFiltered.forEach((l) => {
+      const isTourn = Boolean(
+        l.record?.isTournament ?? l.record?.is_tournament,
+      );
+      if (isTourn) {
+        tournaments++;
+      } else {
+        leagues++;
+      }
+    });
+
+    return {
+      all: programFiltered.length,
+      leagues,
+      tournaments,
+    };
+  }, [fullTree, selectedProgramType, leaguesRecords, teamEnrollmentsRecords]);
 
   // Expand all root keys by default on mount
   useEffect(() => {
@@ -312,9 +571,43 @@ export default function LeaguesStructureClient({
     setExpandedKeys(initialKeys);
   }, [leaguesData]);
 
-  // Filter tree based on search query
+  // Filter and sort tree based on program type, competition type (leagues vs tournaments), and search query
   const filteredTree = useMemo(() => {
-    if (!searchQuery.trim()) return fullTree;
+    // 1. Program Type Filter
+    let base = fullTree.filter((l) => {
+      if (!selectedProgramType) return true;
+      const lRecord =
+        l.record || leaguesRecords?.find((rec) => rec.id === l.leagueId);
+      const progTypes = getLeagueProgramTypes(lRecord, teamEnrollmentsRecords);
+      return progTypes.includes(selectedProgramType as any);
+    });
+
+    // 2. Competition Type Filter (all | leagues | tournaments)
+    if (competitionTypeFilter === "leagues") {
+      base = base.filter(
+        (l) => !(l.record?.isTournament ?? l.record?.is_tournament),
+      );
+    } else if (competitionTypeFilter === "tournaments") {
+      base = base.filter(
+        (l) => !!(l.record?.isTournament ?? l.record?.is_tournament),
+      );
+    }
+
+    // 3. Sort root nodes: Leagues first, Tournaments second; both alphabetical
+    base = [...base].sort((a, b) => {
+      const aIsTourn = Boolean(
+        a.record?.isTournament ?? a.record?.is_tournament,
+      );
+      const bIsTourn = Boolean(
+        b.record?.isTournament ?? b.record?.is_tournament,
+      );
+      if (aIsTourn !== bIsTourn) {
+        return aIsTourn ? 1 : -1;
+      }
+      return a.name.localeCompare(b.name);
+    });
+
+    if (!searchQuery.trim()) return base;
 
     const query = searchQuery.toLowerCase();
     const newExpandedKeys = { ...expandedKeys };
@@ -353,7 +646,7 @@ export default function LeaguesStructureClient({
       return matches;
     };
 
-    const filtered = fullTree.filter((l) => checkNodeMatch(l));
+    const filtered = base.filter((l) => checkNodeMatch(l));
 
     // Delay updating expandedKeys state to avoid re-renders during render phase
     setTimeout(() => {
@@ -361,7 +654,15 @@ export default function LeaguesStructureClient({
     }, 0);
 
     return filtered;
-  }, [fullTree, searchQuery, teamEnrollmentsRecords, selectedSeasonId]);
+  }, [
+    fullTree,
+    selectedProgramType,
+    competitionTypeFilter,
+    searchQuery,
+    teamEnrollmentsRecords,
+    selectedSeasonId,
+    leaguesRecords,
+  ]);
 
   // Helper to toggle node expansion
   const toggleExpand = (id: string) => {
@@ -455,6 +756,61 @@ export default function LeaguesStructureClient({
     return null;
   }, [selectedInfo, leagueNodesRecords]);
 
+  // Scoped resolution for Move Division action within current competition
+  const activeLeagueId = useMemo(() => {
+    if (!selectedInfo) return null;
+    if (selectedInfo.type === "league") return selectedInfo.id;
+    if (selectedInfo.type === "node") return selectedInfo.leagueId;
+    if (selectedInfo.type === "enrollment") {
+      return (
+        (selectedInfo.record as any)?.leagueId ||
+        leagueNodesRecords.find((n) => n.id === (selectedInfo as any).leagueNodeId)?.leagueId ||
+        null
+      );
+    }
+    return null;
+  }, [selectedInfo, leagueNodesRecords]);
+
+  const activeCurrentNodeId = useMemo(() => {
+    if (!selectedInfo) return null;
+    if (selectedInfo.type === "node") return selectedInfo.id;
+    if (selectedInfo.type === "enrollment") return (selectedInfo as any).leagueNodeId;
+    return null;
+  }, [selectedInfo]);
+
+  const activeLeagueName = useMemo(() => {
+    if (!activeLeagueId) return "Current Competition";
+    const l = leaguesData.find((lg) => Number(lg.value) === activeLeagueId);
+    return l ? l.label : "Current Competition";
+  }, [activeLeagueId, leaguesData]);
+
+  const scopedDestinationNodeOptions = useMemo(() => {
+    if (!activeLeagueId) return [];
+
+    const parentNodeIds = new Set(
+      leagueNodesRecords
+        .filter((n) => n.parentId && n.leagueId === activeLeagueId)
+        .map((n) => n.parentId),
+    );
+
+    // Filter to nodes strictly within activeLeagueId and not the current node
+    const nodesInLeague = leagueNodesRecords.filter(
+      (n) => n.leagueId === activeLeagueId && n.id !== activeCurrentNodeId,
+    );
+
+    return nodesInLeague.map((n) => {
+      const isLeaf = !parentNodeIds.has(n.id);
+      const crumbs = getBreadcrumbs(n.id);
+      // Remove league name from crumbs if present to keep label clean and concise
+      const relativePath = crumbs.length > 1 ? crumbs.slice(1).join(" > ") : n.name;
+      return {
+        value: String(n.id),
+        label: `${relativePath}${isLeaf ? "" : " (Parent Category)"}`,
+        isLeaf,
+      };
+    });
+  }, [activeLeagueId, activeCurrentNodeId, leagueNodesRecords]);
+
   // Teams currently enrolled in the selected node for this season
   const selectedNodeEnrollments = useMemo(() => {
     if (selectedInfo?.type !== "node") return [];
@@ -477,7 +833,11 @@ export default function LeaguesStructureClient({
         const isMatchingSeason = ts.seasonId
           ? String(ts.seasonId) === String(selectedSeasonId)
           : true;
-        return isNotEnrolled && isMatchingSeason;
+        const isMatchingProgram = matchesOrganizationType(
+          (ts as any).clubType,
+          selectedProgramType
+        );
+        return isNotEnrolled && isMatchingSeason && isMatchingProgram;
       })
       .map((ts) => ({
         id: ts.value,
@@ -488,7 +848,7 @@ export default function LeaguesStructureClient({
         seasonName: ts.seasonName,
         label: ts.label,
       }));
-  }, [selectedInfo, selectedNodeEnrollments, teamSeasonsData, selectedSeasonId]);
+  }, [selectedInfo, selectedNodeEnrollments, teamSeasonsData, selectedSeasonId, selectedProgramType]);
 
   // ─── Actions Handlers ───────────────────────────────────────────────────────
 
@@ -499,12 +859,17 @@ export default function LeaguesStructureClient({
 
     setIsSavingLeague(true);
     try {
+      const rulesWithMeta = {
+        ...leagueFormRules,
+        programType: leagueFormProgramType,
+      };
+
       await createLeague({
         name: leagueFormName.trim(),
         ...(leagueFormAbbrev.trim() ? { abbreviation: leagueFormAbbrev.trim() } : {}),
         isTournament: leagueFormIsTournament ? "true" : "false",
         ...(leagueFormDescription.trim() ? { description: leagueFormDescription.trim() } : {}),
-        matchRules: JSON.stringify(leagueFormRules),
+        matchRules: JSON.stringify(rulesWithMeta),
       });
 
       toast.success(`League "${leagueFormName}" created successfully!`);
@@ -512,6 +877,7 @@ export default function LeaguesStructureClient({
       setLeagueFormName("");
       setLeagueFormAbbrev("");
       setLeagueFormIsTournament(false);
+      setLeagueFormProgramType("club");
       setLeagueFormDescription("");
       setLeagueFormRules(SYSTEM_DEFAULT_GAME_SETTINGS);
       setIsCustomizeLeagueRulesOpen(false);
@@ -832,12 +1198,30 @@ export default function LeaguesStructureClient({
             )}
 
             {node.type === "league" ? (
-              <Trophy size={16} className='text-amber-500 shrink-0' />
+              Boolean(node.record?.isTournament ?? node.record?.is_tournament) ? (
+                <Trophy size={16} className='text-amber-500 shrink-0' />
+              ) : (
+                <Shield size={16} className='text-blue-500 shrink-0' />
+              )
             ) : (
               <FolderTree size={16} className='text-blue-500 shrink-0' />
             )}
 
             <span className='text-sm truncate'>{node.name}</span>
+
+            {node.type === "league" && (
+              <span
+                className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider scale-90 ${
+                  Boolean(node.record?.isTournament ?? node.record?.is_tournament)
+                    ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                    : "bg-blue-500/15 text-blue-400 border border-blue-500/30"
+                }`}
+              >
+                {Boolean(node.record?.isTournament ?? node.record?.is_tournament)
+                  ? "Tournament"
+                  : "League"}
+              </span>
+            )}
 
             {node.type === "node" && node.nodeType && (
               <span
@@ -1021,38 +1405,62 @@ export default function LeaguesStructureClient({
             </Button>
           </Link>
 
+          {/* Program Type Selector Dropdown */}
+          <div className='flex items-center gap-2 bg-surface/50 border border-border px-3 py-1.5 rounded-xl'>
+            <Filter size={16} className='text-primary' />
+            <span className='text-xs font-semibold text-muted'>
+              Program:
+            </span>
+            <select
+              value={selectedProgramType}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedProgramType(val);
+                useAppModeStore.getState().setActiveMode(val);
+                setSelectedItemId(null);
+              }}
+              className='bg-transparent text-sm font-bold text-text focus:outline-none cursor-pointer'
+            >
+              {PROGRAM_MODE_SHORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value} className='bg-surface text-text'>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Season Selector Dropdown */}
           <div className='flex items-center gap-2 bg-surface/50 border border-border px-3 py-1.5 rounded-xl'>
-          <Calendar size={16} className='text-primary' />
-          <span className='text-xs font-semibold text-muted'>
-            Enrollments Season:
-          </span>
-          <select
-            value={selectedSeasonId}
-            onChange={(e) => {
-              setSelectedSeasonId(e.target.value);
-              setSelectedItemId(null); // Reset selection to reload context
-            }}
-            className='bg-transparent text-sm font-bold text-text focus:outline-none cursor-pointer'
-          >
-            {seasonsData.map((s) => (
-              <option
-                key={s.value}
-                value={s.value}
-                className='bg-surface text-text'
-              >
-                {s.label}
-              </option>
-            ))}
-          </select>
+            <Calendar size={16} className='text-primary' />
+            <span className='text-xs font-semibold text-muted'>
+              Enrollments Season:
+            </span>
+            <select
+              value={selectedSeasonId}
+              onChange={(e) => {
+                setSelectedSeasonId(e.target.value);
+                setSelectedItemId(null); // Reset selection to reload context
+              }}
+              className='bg-transparent text-sm font-bold text-text focus:outline-none cursor-pointer'
+            >
+              {seasonsData.map((s) => (
+                <option
+                  key={s.value}
+                  value={s.value}
+                  className='bg-surface text-text'
+                >
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
-    </div>
 
       {/* Main Two Column Explorer Grid */}
       <div className='grid grid-cols-1 lg:grid-cols-12 gap-6 items-start'>
         {/* LEFT COLUMN: Tree Explorer */}
-        <div className='lg:col-span-5 bg-surface border border-border/80 rounded-xl p-4 shadow-sm flex flex-col gap-4 max-h-[75vh]'>
+        <div className='lg:col-span-5 bg-surface border border-border/80 rounded-xl p-4 shadow-sm flex flex-col gap-3.5 max-h-[75vh]'>
           <div className='flex items-center justify-between gap-2'>
             <div className='flex items-center gap-2'>
               <h3 className='font-bold text-sm text-text uppercase tracking-wider'>
@@ -1098,6 +1506,70 @@ export default function LeaguesStructureClient({
                 <span>Add Sub-node</span>
               </Button>
             </div>
+          </div>
+
+          {/* Competition Type Filter Segmented Pills (All, Leagues, Tournaments) */}
+          <div className='grid grid-cols-3 gap-1 bg-surface-hover/80 p-1 rounded-lg border border-border/70 text-xs font-semibold'>
+            <button
+              type='button'
+              onClick={() => setCompetitionTypeFilter("all")}
+              className={`py-1 px-2 rounded-md transition-all text-center flex items-center justify-center gap-1.5 ${
+                competitionTypeFilter === "all"
+                  ? "bg-primary text-white shadow-sm font-bold"
+                  : "text-muted hover:text-text hover:bg-surface/60"
+              }`}
+            >
+              <span>All</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                  competitionTypeFilter === "all"
+                    ? "bg-white/20 text-white"
+                    : "bg-border text-muted"
+                }`}
+              >
+                {competitionCounts.all}
+              </span>
+            </button>
+            <button
+              type='button'
+              onClick={() => setCompetitionTypeFilter("leagues")}
+              className={`py-1 px-2 rounded-md transition-all text-center flex items-center justify-center gap-1.5 ${
+                competitionTypeFilter === "leagues"
+                  ? "bg-primary text-white shadow-sm font-bold"
+                  : "text-muted hover:text-text hover:bg-surface/60"
+              }`}
+            >
+              <span>Leagues</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                  competitionTypeFilter === "leagues"
+                    ? "bg-white/20 text-white"
+                    : "bg-border text-muted"
+                }`}
+              >
+                {competitionCounts.leagues}
+              </span>
+            </button>
+            <button
+              type='button'
+              onClick={() => setCompetitionTypeFilter("tournaments")}
+              className={`py-1 px-2 rounded-md transition-all text-center flex items-center justify-center gap-1.5 ${
+                competitionTypeFilter === "tournaments"
+                  ? "bg-primary text-white shadow-sm font-bold"
+                  : "text-muted hover:text-text hover:bg-surface/60"
+              }`}
+            >
+              <span>Tournaments</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                  competitionTypeFilter === "tournaments"
+                    ? "bg-white/20 text-white"
+                    : "bg-border text-muted"
+                }`}
+              >
+                {competitionCounts.tournaments}
+              </span>
+            </button>
           </div>
 
           {/* Tree Search Box */}
@@ -1183,20 +1655,32 @@ export default function LeaguesStructureClient({
                       </Link>
 
                       {selectedInfo.type === "league" && (
-                        <Button
-                          variant='outline'
-                          size='sm'
-                          className={`flex items-center gap-1.5 font-bold ${
-                            (selectedInfo.record as any)?.matchRules
-                              ? "border-amber-500/50 text-amber-500 hover:bg-amber-500/10"
-                              : "border-primary/40 text-primary hover:bg-primary/10"
-                          }`}
-                          onClick={() => handleOpenLeagueRules(selectedInfo.id)}
-                          title='Configure default match settings for all matches in this competition'
-                        >
-                          <Sliders size={14} />
-                          <span>League Default Rules</span>
-                        </Button>
+                        <>
+                          <Button
+                            variant='outline'
+                            size='sm'
+                            className={`flex items-center gap-1.5 font-bold ${
+                              (selectedInfo.record as any)?.matchRules
+                                ? "border-amber-500/50 text-amber-500 hover:bg-amber-500/10"
+                                : "border-primary/40 text-primary hover:bg-primary/10"
+                            }`}
+                            onClick={() => handleOpenLeagueRules(selectedInfo.id)}
+                            title='Configure default match settings for all matches in this competition'
+                          >
+                            <Sliders size={14} />
+                            <span>League Default Rules</span>
+                          </Button>
+                          <Button
+                            variant='outline'
+                            size='sm'
+                            className='flex items-center gap-1.5 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10 font-bold'
+                            onClick={() => handleOpenLeagueStandingsRules(selectedInfo.id)}
+                            title='Configure standings point system and tiebreaker rules'
+                          >
+                            <Trophy size={14} />
+                            <span>Standings & Tiebreakers</span>
+                          </Button>
+                        </>
                       )}
                     </>
                   )}
@@ -1261,6 +1745,16 @@ export default function LeaguesStructureClient({
                       >
                         <Sliders size={14} />
                         <span>{selectedInfo.record?.matchRules ? "Node Rules (Custom)" : "Node Rules (Inherited)"}</span>
+                      </Button>
+                      <Button
+                        variant='outline'
+                        size='sm'
+                        className='flex items-center gap-1.5 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10 font-bold'
+                        onClick={() => handleOpenNodeStandingsRules(selectedInfo.record)}
+                        title='Configure division standings points and tiebreaker rules'
+                      >
+                        <Trophy size={14} />
+                        <span>Division Standings Rules</span>
                       </Button>
                       <Button
                         variant='outline'
@@ -1439,9 +1933,22 @@ export default function LeaguesStructureClient({
               {selectedInfo.type === "node" && (
                 <div className='border-t border-border/60 pt-6 space-y-4'>
                   <div className='flex justify-between items-center'>
-                    <h4 className='font-bold text-sm text-text uppercase tracking-wider'>
-                      Enrolled Teams ({selectedNodeEnrollments.length})
-                    </h4>
+                    <div className='flex items-center gap-2'>
+                      <h4 className='font-bold text-sm text-text uppercase tracking-wider'>
+                        Enrolled Teams ({selectedNodeEnrollments.length})
+                      </h4>
+                      {selectedEnrollmentIds.length > 0 && (
+                        <Button
+                          type='button'
+                          variant='primary'
+                          size='xs'
+                          onClick={handleOpenBatchMove}
+                          className='text-xs font-bold'
+                        >
+                          Move Selected ({selectedEnrollmentIds.length}) to Division...
+                        </Button>
+                      )}
+                    </div>
                     <span className='text-xs text-muted'>
                       Season:{" "}
                       {
@@ -1494,24 +2001,49 @@ export default function LeaguesStructureClient({
                           key={team.id}
                           className='flex justify-between items-center p-3 hover:bg-surface-hover transition-colors'
                         >
-                          <div className='min-w-0'>
-                            <span className='font-bold text-sm text-text block truncate'>
-                              {team.clubName} - {team.teamName}
-                            </span>
-                            <span className='text-[10px] text-muted'>
-                              Roster registered under {team.seasonName}
-                            </span>
+                          <div className='flex items-center gap-3 min-w-0'>
+                            <input
+                              type='checkbox'
+                              checked={selectedEnrollmentIds.includes(team.id)}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedEnrollmentIds([...selectedEnrollmentIds, team.id]);
+                                } else {
+                                  setSelectedEnrollmentIds(selectedEnrollmentIds.filter((id) => id !== team.id));
+                                }
+                              }}
+                              className='rounded border-border text-primary focus:ring-0 cursor-pointer'
+                            />
+                            <div className='min-w-0'>
+                              <span className='font-bold text-sm text-text block truncate'>
+                                {team.clubName} - {team.teamName}
+                              </span>
+                              <span className='text-[10px] text-muted'>
+                                Roster registered under {team.seasonName}
+                              </span>
+                            </div>
                           </div>
-                          <Button
-                            variant='outline'
-                            size='xs'
-                            className='text-danger hover:bg-danger/10 border-transparent hover:border-danger/20'
-                            onClick={() =>
-                              handleUnenrollTeam(team.id, team.teamName)
-                            }
-                          >
-                            Remove
-                          </Button>
+                          <div className='flex items-center gap-2 shrink-0'>
+                            <Button
+                              type='button'
+                              variant='outline'
+                              size='xs'
+                              className='text-primary hover:bg-primary/10 border-primary/30 text-xs font-semibold'
+                              onClick={() => handleOpenMoveSingleTeam(team.id, `${team.clubName} - ${team.teamName}`)}
+                            >
+                              Move Division
+                            </Button>
+                            <Button
+                              variant='outline'
+                              size='xs'
+                              className='text-danger hover:bg-danger/10 border-transparent hover:border-danger/20'
+                              onClick={() =>
+                                handleUnenrollTeam(team.id, team.teamName)
+                              }
+                            >
+                              Remove
+                            </Button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1892,6 +2424,19 @@ export default function LeaguesStructureClient({
             />
           </div>
 
+          <div className='space-y-1.5'>
+            <label className='text-sm font-bold text-text'>Organization / Program Type</label>
+            <Select
+              value={leagueFormProgramType}
+              onChange={(e: any) => setLeagueFormProgramType(e.target.value)}
+              options={[
+                ...ORGANIZATION_TYPES.map((t) => ({ value: t.id, label: t.label })),
+                { value: "all", label: "All / Open Tournament (Cross-Domain)" },
+              ]}
+              showPlaceholder={false}
+            />
+          </div>
+
           <div className='pt-1'>
             <Checkbox
               label='Is this competition a Tournament / Cup format?'
@@ -2052,6 +2597,81 @@ export default function LeaguesStructureClient({
                 {isSavingRules ? "Saving Rules..." : (rulesTarget?.type === "league" ? "Save Default Rules" : "Save Node Rules")}
               </Button>
             </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* MODAL: STANDINGS & TIEBREAKER RULES */}
+      <StandingsRulesModal
+        isOpen={isStandingsModalOpen}
+        onClose={() => setIsStandingsModalOpen(false)}
+        target={standingsTarget}
+        initialRuleset={activeStandingsRuleset}
+        onSave={handleSaveStandingsRules}
+        onApplyToAllSubnodes={standingsTarget?.type === "league" ? handleApplyStandingsRulesToAll : undefined}
+      />
+
+      {/* MODAL: MOVE TEAM TO DIVISION */}
+      <Modal
+        isOpen={isMoveTeamModalOpen}
+        onClose={() => setIsMoveTeamModalOpen(false)}
+        title={moveTargetTeam ? `Move Team: ${moveTargetTeam.name}` : `Move ${selectedEnrollmentIds.length} Teams to Division`}
+        maxWidth='max-w-md'
+      >
+        <div className='space-y-4'>
+          <p className='text-xs text-muted leading-relaxed'>
+            Select the destination division within <strong className='text-text'>{activeLeagueName}</strong> to transfer {moveTargetTeam ? "this team" : "these teams"} into. All match records and schedule links will automatically update.
+          </p>
+
+          <div>
+            <div className='flex items-center justify-between mb-1'>
+              <label className='block text-xs font-bold text-text'>
+                Destination Division in {activeLeagueName}
+              </label>
+              <span className='text-[10px] uppercase font-bold text-primary tracking-wider'>
+                Scoped to Competition
+              </span>
+            </div>
+            {scopedDestinationNodeOptions.length > 0 ? (
+              <Select
+                value={targetDestinationNodeId}
+                onChange={(e: any) => setTargetDestinationNodeId(e.target.value)}
+                options={[
+                  { value: "", label: "-- Select Target Division --" },
+                  ...scopedDestinationNodeOptions.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  })),
+                ]}
+              />
+            ) : (
+              <div className='p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-xs text-amber-400 flex items-center gap-2'>
+                <AlertCircle size={14} className='shrink-0' />
+                <span>No other divisions exist in this competition yet. Please create a sub-node division first.</span>
+              </div>
+            )}
+          </div>
+
+          <div className='flex justify-end gap-2 pt-3 border-t border-border'>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => setIsMoveTeamModalOpen(false)}
+              disabled={isMovingTeams}
+            >
+              Cancel
+            </Button>
+            <Button
+              type='button'
+              variant='primary'
+              size='sm'
+              onClick={handleExecuteMoveTeams}
+              disabled={isMovingTeams || !targetDestinationNodeId || scopedDestinationNodeOptions.length === 0}
+              isLoading={isMovingTeams}
+            >
+              {isMovingTeams ? "Moving..." : "Confirm Move"}
+            </Button>
           </div>
         </div>
       </Modal>

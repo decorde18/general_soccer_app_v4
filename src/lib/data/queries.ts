@@ -11,6 +11,9 @@ import { ensureLegacyExtrasMigrated } from "@/lib/db/ensureLegacyExtrasMigrated"
 import { formatTeamName } from "@/lib/utils/teamName";
 import { calculateActivePlayerTimeOnField, getPlayerOnFieldIntervals } from "@/lib/utils/dateTimeUtils";
 import { fuzzyFilterPeople } from "@/lib/utils/fuzzySearch";
+import { calculateStandings } from "@/lib/standings/standingsEngine";
+import { resolveStandingsRuleset } from "@/lib/standings/resolveStandingsRuleset";
+import type { StandingsTeamInput, StandingsGameInput } from "@/lib/types/standings";
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
@@ -58,8 +61,10 @@ function mapLeagueStatus(val: unknown): LeagueStatus {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+import type { OrganizationType } from "@/lib/types/organization";
+
 export type LeagueStatus = "active" | "upcoming" | "inactive";
-export type ClubType = "high_school" | "club";
+export type ClubType = OrganizationType | string;
 export type TeamGender = "MALE" | "FEMALE" | "MIXED";
 export type GameStatus =
   | "scheduled"
@@ -213,6 +218,7 @@ export interface LeagueNodeSeason {
   id: number;
   leagueNodeId: number;
   leagueNodeName: string;
+  fullPath?: string;
   leagueId: number;
   leagueName: string;
   seasonId: number;
@@ -407,6 +413,11 @@ export interface TeamSeasonRecord {
   gamesPlayed: number;
   points: number;
   recordSource: StatSource;
+  bonusPoints?: number;
+  shutouts?: number;
+  pointsPerGame?: number;
+  tiebreakerReason?: string;
+  disciplinaryPoints?: number;
 }
 
 export interface Address {
@@ -548,10 +559,33 @@ export async function getLeagueNodeSeasons(
       { league_nodes: { display_order: "asc" } },
     ],
   });
+  // Build full hierarchy path (e.g. "Girls > U13 > South") for each node
+  const leagueIds = Array.from(new Set(nodeSeasons.map((r) => r.league_nodes.league_id)));
+  const allNodes = leagueIds.length > 0
+    ? await prisma.league_nodes.findMany({
+        where: { league_id: { in: leagueIds } },
+        select: { id: true, name: true, parent_id: true, league_id: true },
+      })
+    : [];
+  const nodeMap = new Map(allNodes.map((n) => [n.id, n]));
+
+  const buildFullPath = (nodeId: number): string => {
+    const parts: string[] = [];
+    let curr = nodeMap.get(nodeId);
+    const visited = new Set<number>();
+    while (curr && !visited.has(curr.id)) {
+      visited.add(curr.id);
+      parts.unshift(curr.name);
+      curr = curr.parent_id ? nodeMap.get(curr.parent_id) : undefined;
+    }
+    return parts.join(" > ");
+  };
+
   return nodeSeasons.map((r) => ({
     id: r.id,
     leagueNodeId: r.league_node_id,
     leagueNodeName: r.league_nodes.name,
+    fullPath: buildFullPath(r.league_node_id) || r.league_nodes.name,
     leagueId: r.league_nodes.league_id,
     leagueName: r.league_nodes.leagues.name,
     seasonId: r.season_id,
@@ -1233,43 +1267,63 @@ export async function getGames(filters?: {
             { away_team_season_id: filters.teamSeasonId },
           ]
         : undefined,
-      game_league_nodes: filters?.leagueId
-        ? {
-            some: {
-              league_node_seasons: {
-                league_nodes: {
-                  league_id: filters.leagueId,
-                },
+      AND: [
+        ...(filters?.leagueId
+          ? [
+              {
+                OR: [
+                  {
+                    game_league_nodes: {
+                      some: {
+                        league_node_seasons: {
+                          league_nodes: {
+                            league_id: filters.leagueId,
+                          },
+                        },
+                      },
+                    },
+                  },
+                  {
+                    game_standings_inclusions: {
+                      some: {
+                        counts_for_standings: true,
+                        league_nodes: {
+                          league_id: filters.leagueId,
+                        },
+                      },
+                    },
+                  },
+                ],
               },
-            },
-          }
-        : undefined,
-      AND: filters?.clubType
-        ? [
-            {
-              OR: [
-                {
-                  team_seasons_games_home_team_season_idToteam_seasons: {
-                    teams: {
-                      clubs: {
-                        type: filters.clubType as any,
+            ]
+          : []),
+        ...(filters?.clubType
+          ? [
+              {
+                OR: [
+                  {
+                    team_seasons_games_home_team_season_idToteam_seasons: {
+                      teams: {
+                        clubs: {
+                          type: filters.clubType as any,
+                        },
                       },
                     },
                   },
-                },
-                {
-                  team_seasons_games_away_team_season_idToteam_seasons: {
-                    teams: {
-                      clubs: {
-                        type: filters.clubType as any,
+                  {
+                    team_seasons_games_away_team_season_idToteam_seasons: {
+                      teams: {
+                        clubs: {
+                          type: filters.clubType as any,
+                        },
                       },
                     },
                   },
-                },
-              ],
-            },
-          ]
-        : undefined,
+                ],
+              },
+            ]
+          : []),
+      ],
       status: filters?.status as any,
       game_type: filters?.gameType as any,
     },
@@ -2330,12 +2384,92 @@ export async function getTeamSeasonRecords(
   let targetNodeSeasonIds: number[] = [];
   let targetNodeIds: number[] = [];
   let currentLns: any = null;
+  let isParentContainer = false;
+  let otherDivisionEnrolledTeamIds = new Set<number>();
 
   if (leagueNodeSeasonId) {
     targetNodeSeasonIds.push(leagueNodeSeasonId);
 
+    currentLns = await prisma.league_node_seasons.findUnique({
+      where: { id: leagueNodeSeasonId },
+      include: { league_nodes: true },
+    });
+
+    if (currentLns) {
+      if (currentLns.league_node_id) targetNodeIds.push(currentLns.league_node_id);
+
+      // 1. If this node is a parent container with children, include child nodes for games & enrollments
+      const childNodes = await prisma.league_nodes.findMany({
+        where: { parent_id: currentLns.league_node_id },
+      });
+      if (childNodes.length > 0) {
+        isParentContainer = true;
+        childNodes.forEach((cn) => targetNodeIds.push(cn.id));
+        const childLns = await prisma.league_node_seasons.findMany({
+          where: {
+            league_node_id: { in: childNodes.map((cn) => cn.id) },
+            season_id: currentLns.season_id,
+          },
+        });
+        childLns.forEach((clns) => targetNodeSeasonIds.push(clns.id));
+      }
+
+      // 2. Walk ALL ancestor nodes up to the league/conference root AND include sibling division nodes
+      //    so games assigned to the conference/league root or to a sibling division (cross-division games)
+      //    are all counted for teams enrolled in this division.
+      if (currentLns.league_nodes?.parent_id) {
+        const siblingNodes = await prisma.league_nodes.findMany({
+          where: { parent_id: currentLns.league_nodes.parent_id },
+        });
+        if (siblingNodes.length > 0) {
+          siblingNodes.forEach((sn) => targetNodeIds.push(sn.id));
+          const siblingLns = await prisma.league_node_seasons.findMany({
+            where: {
+              league_node_id: { in: siblingNodes.map((sn) => sn.id) },
+              season_id: currentLns.season_id,
+            },
+          });
+          siblingLns.forEach((slns) => targetNodeSeasonIds.push(slns.id));
+        }
+
+        const visitedAncestors = new Set<number>([currentLns.league_node_id]);
+        let currParentId: number | null = currentLns.league_nodes.parent_id;
+        while (currParentId && !visitedAncestors.has(currParentId)) {
+          visitedAncestors.add(currParentId);
+          targetNodeIds.push(currParentId);
+
+          const [ancestorLns, ancestorNode] = await Promise.all([
+            prisma.league_node_seasons.findFirst({
+              where: {
+                league_node_id: currParentId,
+                season_id: currentLns.season_id,
+              },
+            }),
+            prisma.league_nodes.findUnique({
+              where: { id: currParentId },
+              select: { parent_id: true },
+            }),
+          ]);
+          if (ancestorLns) targetNodeSeasonIds.push(ancestorLns.id);
+          currParentId = ancestorNode?.parent_id ?? null;
+        }
+      }
+    }
+
+    targetNodeSeasonIds = Array.from(new Set(targetNodeSeasonIds));
+    targetNodeIds = Array.from(new Set(targetNodeIds));
+
+    // STRICT: Only parent container nodes aggregate enrollments across children.
+    // Leaf division nodes ONLY pull teams directly enrolled in that specific division!
+    const enrollmentNodeSeasonIds = isParentContainer
+      ? targetNodeSeasonIds
+      : [leagueNodeSeasonId];
+
     const enrollments = await prisma.team_league_enrollments.findMany({
-      where: { league_node_season_id: leagueNodeSeasonId, is_active: true },
+      where: {
+        league_node_season_id: { in: enrollmentNodeSeasonIds },
+        is_active: true,
+      },
       include: {
         team_seasons: {
           include: { teams: { include: { clubs: true } } },
@@ -2347,53 +2481,60 @@ export async function getTeamSeasonRecords(
       enrolledTeamSeasonsMap.set(e.team_season_id, e.team_seasons);
     });
 
-    currentLns = await prisma.league_node_seasons.findUnique({
-      where: { id: leagueNodeSeasonId },
-      include: { league_nodes: true },
-    });
-
-    if (currentLns) {
-      if (currentLns.league_node_id) targetNodeIds.push(currentLns.league_node_id);
-
-      if (currentLns.league_nodes?.parent_id) {
-        targetNodeIds.push(currentLns.league_nodes.parent_id);
-        const parentLns = await prisma.league_node_seasons.findFirst({
-          where: { league_node_id: currentLns.league_nodes.parent_id, season_id: currentLns.season_id },
-        });
-        if (parentLns) targetNodeSeasonIds.push(parentLns.id);
-      }
-
-      const childNodes = await prisma.league_nodes.findMany({
-        where: { parent_id: currentLns.league_node_id },
+    // Track teams explicitly enrolled in OTHER divisions of the same league & season
+    // so sibling division teams (e.g. North) are never pulled into South,
+    // while un-enrolled league opponents (e.g. in U14) can still appear when games are directly tagged to the division.
+    if (!isParentContainer && currentLns?.league_nodes?.league_id && currentLns?.season_id) {
+      const otherEnrollments = await prisma.team_league_enrollments.findMany({
+        where: {
+          is_active: true,
+          league_node_season_id: { not: leagueNodeSeasonId },
+          league_node_seasons: {
+            season_id: currentLns.season_id,
+            league_nodes: {
+              league_id: currentLns.league_nodes.league_id,
+            },
+          },
+        },
+        select: { team_season_id: true },
       });
-      childNodes.forEach((cn) => targetNodeIds.push(cn.id));
+      otherDivisionEnrolledTeamIds = new Set(otherEnrollments.map((e) => e.team_season_id));
     }
   }
 
-  const allNodeMatchIds = Array.from(new Set([...targetNodeSeasonIds, ...targetNodeIds]));
+  const andConditions: any[] = [{ status: "completed" }];
 
-  const orConditions: any[] = [];
-  if (allNodeMatchIds.length > 0) {
-    orConditions.push({
-      game_league_nodes: {
-        some: { league_node_id: { in: allNodeMatchIds } },
-      },
-    });
-    orConditions.push({
-      game_standings_inclusions: {
-        some: { league_node_id: { in: allNodeMatchIds }, counts_for_standings: true },
-      },
-    });
+  if (targetNodeSeasonIds.length > 0 || targetNodeIds.length > 0) {
+    const nodeOrConditions: any[] = [];
+    if (targetNodeSeasonIds.length > 0) {
+      nodeOrConditions.push({
+        game_league_nodes: {
+          some: { league_node_id: { in: targetNodeSeasonIds } },
+        },
+      });
+    }
+    if (targetNodeIds.length > 0) {
+      nodeOrConditions.push({
+        game_standings_inclusions: {
+          some: { league_node_id: { in: targetNodeIds }, counts_for_standings: true },
+        },
+      });
+    }
+    andConditions.push({ OR: nodeOrConditions });
   }
+
   if (teamSeasonId) {
-    orConditions.push({ home_team_season_id: teamSeasonId });
-    orConditions.push({ away_team_season_id: teamSeasonId });
+    andConditions.push({
+      OR: [
+        { home_team_season_id: teamSeasonId },
+        { away_team_season_id: teamSeasonId },
+      ],
+    });
   }
 
-  const whereClause: any = { status: "completed" };
-  if (orConditions.length > 0) {
-    whereClause.OR = orConditions;
-  }
+  const whereClause: any = {
+    AND: andConditions,
+  };
 
   const gamesData = await prisma.games.findMany({
     where: whereClause,
@@ -2479,6 +2620,8 @@ export async function getTeamSeasonRecords(
     return recordsMap.get(key)!;
   };
 
+  const eligibleGameIds = new Set<number>();
+
   gamesData.forEach((g: any) => {
     let homeScore = g.home_score ?? 0;
     let awayScore = g.away_score ?? 0;
@@ -2527,23 +2670,30 @@ export async function getTeamSeasonRecords(
         }
       }
 
+      const isTaggedToExactDivision = leagueNodeSeasonId
+        ? Boolean(
+            g.game_league_nodes?.some((n: any) => n.league_node_id === leagueNodeSeasonId) ||
+            (currentLns?.league_node_id &&
+              g.game_standings_inclusions?.some(
+                (inc: any) => inc.league_node_id === currentLns.league_node_id && inc.counts_for_standings !== false,
+              )),
+          )
+        : false;
+
       if (leagueNodeSeasonId) {
-        const isTaggedInTargetNode =
-          g.game_league_nodes?.some((n: any) => allNodeMatchIds.includes(n.league_node_id)) ||
-          g.game_standings_inclusions?.some((inc: any) => allNodeMatchIds.includes(inc.league_node_id) && inc.counts_for_standings !== false);
+        const isDirectlyTagged =
+          g.game_league_nodes?.some((n: any) => targetNodeSeasonIds.includes(n.league_node_id)) ||
+          g.game_standings_inclusions?.some((inc: any) => targetNodeIds.includes(inc.league_node_id) && inc.counts_for_standings !== false);
 
-        if (!isTaggedInTargetNode) {
-          return;
-        }
-
-        const isDirectlyTaggedOnNode =
-          g.game_league_nodes?.some((n: any) => n.league_node_id === leagueNodeSeasonId || (currentLns?.league_node_id && n.league_node_id === currentLns.league_node_id)) ||
-          g.game_standings_inclusions?.some((inc: any) => (inc.league_node_id === leagueNodeSeasonId || (currentLns?.league_node_id && inc.league_node_id === currentLns.league_node_id)) && inc.counts_for_standings !== false);
-
-        if (!isDirectlyTaggedOnNode && enrolledTeamSeasonIds.length > 0) {
-          const homeEnrolled = enrolledTeamSeasonsMap.has(g.home_team_season_id);
-          const awayEnrolled = enrolledTeamSeasonsMap.has(g.away_team_season_id);
-          if (!homeEnrolled && !awayEnrolled) {
+        if (!isDirectlyTagged) {
+          // If not tagged to this division/conference hierarchy, only count if BOTH teams are enrolled in this division
+          if (enrolledTeamSeasonIds.length > 0) {
+            const homeEnrolled = enrolledTeamSeasonsMap.has(g.home_team_season_id);
+            const awayEnrolled = enrolledTeamSeasonsMap.has(g.away_team_season_id);
+            if (!homeEnrolled || !awayEnrolled) {
+              return;
+            }
+          } else {
             return;
           }
         }
@@ -2552,9 +2702,18 @@ export async function getTeamSeasonRecords(
       const homeEnrolled = leagueNodeSeasonId ? enrolledTeamSeasonsMap.has(g.home_team_season_id) : true;
       const awayEnrolled = leagueNodeSeasonId ? enrolledTeamSeasonsMap.has(g.away_team_season_id) : true;
 
+      const homeEligible =
+        !leagueNodeSeasonId ||
+        homeEnrolled ||
+        ((isTaggedToExactDivision || awayEnrolled) && !otherDivisionEnrolledTeamIds.has(g.home_team_season_id));
+      const awayEligible =
+        !leagueNodeSeasonId ||
+        awayEnrolled ||
+        ((isTaggedToExactDivision || homeEnrolled) && !otherDivisionEnrolledTeamIds.has(g.away_team_season_id));
+
       const homeRec =
         (!teamSeasonId || g.home_team_season_id === teamSeasonId) &&
-        (!leagueNodeSeasonId || homeEnrolled)
+        homeEligible
           ? getOrCreateRecord(
               g.home_team_season_id,
               Number(targetLnId ?? leagueNodeSeasonId ?? 0),
@@ -2563,13 +2722,17 @@ export async function getTeamSeasonRecords(
           : null;
       const awayRec =
         (!teamSeasonId || g.away_team_season_id === teamSeasonId) &&
-        (!leagueNodeSeasonId || awayEnrolled)
+        awayEligible
           ? getOrCreateRecord(
               g.away_team_season_id,
               Number(targetLnId ?? leagueNodeSeasonId ?? 0),
               g.team_seasons_games_away_team_season_idToteam_seasons,
             )
           : null;
+
+      if (homeRec || awayRec) {
+        eligibleGameIds.add(g.id);
+      }
 
       if (homeRec) {
         homeRec.gamesPlayed++;
@@ -2632,32 +2795,82 @@ export async function getTeamSeasonRecords(
     }
   }
 
-  let result = Array.from(recordsMap.values())
+  // Resolve ruleset for this division node or league
+  const ruleset = await resolveStandingsRuleset(
+    currentLns?.league_node_id,
+    currentLns?.league_nodes?.league_id,
+  );
+
+  const engineTeams: StandingsTeamInput[] = Array.from(recordsMap.values())
     .filter((r) => !isPlaceholderTeamName(r.teamName))
-    .map((r, index) => ({
-      id: index + 1,
-      teamSeasonId: r.teamSeasonId,
+    .map((r) => ({
+      teamId: r.teamSeasonId,
       teamName: r.teamName,
       clubName: r.clubName,
-      leagueNodeSeasonId: r.leagueNodeSeasonId || null,
-      wins: r.wins,
-      losses: r.losses,
-      draws: r.draws,
-      goalsFor: r.goalsFor,
-      goalsAgainst: r.goalsAgainst,
-      gamesPlayed: r.gamesPlayed,
-      points: r.points,
-      recordSource: "calculated" as const,
+      divisionId: leagueNodeSeasonId || null,
     }));
 
-  result.sort((a, b) => {
-    if (b.points !== a.points) return b.points - a.points;
-    if (b.wins !== a.wins) return b.wins - a.wins;
-    const gdA = a.goalsFor - a.goalsAgainst;
-    const gdB = b.goalsFor - b.goalsAgainst;
-    if (gdB !== gdA) return gdB - gdA;
-    return b.goalsFor - a.goalsFor;
+  const engineGames: StandingsGameInput[] = gamesData
+    .filter((g: any) => eligibleGameIds.has(g.id))
+    .map((g: any) => {
+    let homeScore = g.home_score ?? 0;
+    let awayScore = g.away_score ?? 0;
+    if (g.game_events_major && g.game_events_major.length > 0) {
+      let eventHomeGoals = 0;
+      let eventAwayGoals = 0;
+      let hasGoalEvents = false;
+      g.game_events_major.forEach((major: any) => {
+        if (major.event_type === "goal" || (major.game_events_goals && major.game_events_goals.length > 0)) {
+          major.game_events_goals?.forEach((goal: any) => {
+            hasGoalEvents = true;
+            if (goal.team_season_id === g.home_team_season_id) {
+              eventHomeGoals++;
+            } else {
+              eventAwayGoals++;
+            }
+          });
+        }
+      });
+      if (hasGoalEvents) {
+        homeScore = eventHomeGoals;
+        awayScore = eventAwayGoals;
+      }
+    }
+    return {
+      id: g.id,
+      homeTeamId: g.home_team_season_id,
+      awayTeamId: g.away_team_season_id,
+      homeScore,
+      awayScore,
+      status: g.status || "completed",
+      isShootout: Boolean(g.is_shootout || g.so_if_tied),
+      countsForStandings: true,
+      divisionId: leagueNodeSeasonId || null,
+    };
   });
+
+  const { rows } = calculateStandings(engineTeams, engineGames, ruleset);
+
+  let result = rows.map((r) => ({
+    id: r.rank,
+    teamSeasonId: r.teamId,
+    teamName: r.teamName,
+    clubName: r.clubName,
+    leagueNodeSeasonId: leagueNodeSeasonId || null,
+    wins: r.wins,
+    losses: r.losses,
+    draws: r.draws,
+    goalsFor: r.goalsFor,
+    goalsAgainst: r.goalsAgainst,
+    gamesPlayed: r.gamesPlayed,
+    points: r.points,
+    recordSource: "calculated" as const,
+    bonusPoints: r.bonusPoints,
+    shutouts: r.shutouts,
+    pointsPerGame: r.pointsPerGame,
+    tiebreakerReason: r.tiebreakerReason,
+    disciplinaryPoints: r.disciplinaryPoints,
+  }));
 
   return result;
 }
@@ -2940,6 +3153,7 @@ export interface TeamLeagueEnrollmentRecord {
   teamSeasonId: number;
   teamName: string;
   clubName: string;
+  clubType?: string | null;
   seasonId: number;
   seasonName: string;
   leagueId: number;
@@ -2964,7 +3178,7 @@ export async function getTeamLeagueEnrollments(): Promise<
           teams: {
             select: {
               team_name: true,
-              clubs: { select: { name: true } },
+              clubs: { select: { name: true, type: true } },
             },
           },
         },
@@ -2987,7 +3201,7 @@ export async function getTeamLeagueEnrollments(): Promise<
     orderBy: [
       { id: "desc" },
     ],
-    take: 300,
+    take: 2000,
   });
 
   return enrollments.map((e) => ({
@@ -2995,6 +3209,7 @@ export async function getTeamLeagueEnrollments(): Promise<
     teamSeasonId: e.team_season_id,
     teamName: e.team_seasons.teams.team_name,
     clubName: e.team_seasons.teams.clubs.name,
+    clubType: e.team_seasons.teams.clubs.type,
     seasonId: e.league_node_seasons.season_id,
     seasonName: e.league_node_seasons.seasons.season_name,
     leagueId: e.league_node_seasons.league_nodes.league_id,
