@@ -467,6 +467,17 @@ const useGameSubsStore = create<GameSubsState>()((set, get) => ({
       const newInPlayerId = updates.in_player_id ?? currentSub.in_player_id;
       const newOutPlayerId = updates.out_player_id ?? currentSub.out_player_id;
 
+      // Prevent queuing the same player twice across pending substitutions
+      const otherPending = get()
+        .getPendingSubsSync()
+        .filter((s) => String(s.subId) !== String(subId));
+      if (otherPending.some((s) => Number(s.outPlayerId) === Number(newOutPlayerId))) {
+        throw new Error("Player is already scheduled to sub out in another pending substitution.");
+      }
+      if (otherPending.some((s) => Number(s.inPlayerId) === Number(newInPlayerId))) {
+        throw new Error("Player is already scheduled to sub in in another pending substitution.");
+      }
+
       // Auto-detect if this should be a GK sub
       const shouldBeGkSub = await get().isGkSubstitution(
         newInPlayerId,

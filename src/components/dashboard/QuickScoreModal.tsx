@@ -18,6 +18,12 @@ import Checkbox from "@/components/ui/Checkbox";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 
+export interface QuickScoreSavePayload {
+  homeScore: number;
+  awayScore: number;
+  countsForStandings: boolean;
+}
+
 interface QuickScoreModalProps {
   gameId: number;
   homeTeamName: string;
@@ -25,7 +31,9 @@ interface QuickScoreModalProps {
   currentHomeScore?: number | null;
   currentAwayScore?: number | null;
   onClose: () => void;
-  onSuccess?: () => void;
+  onSuccess?: (result?: QuickScoreSavePayload) => void;
+  onOptimisticSubmit?: (result: QuickScoreSavePayload) => void;
+  onRollback?: (errorMessage?: string) => void;
 }
 
 export default function QuickScoreModal({
@@ -36,6 +44,8 @@ export default function QuickScoreModal({
   currentAwayScore = 0,
   onClose,
   onSuccess,
+  onOptimisticSubmit,
+  onRollback,
 }: QuickScoreModalProps) {
   const [entryMode, setEntryMode] = useState<"simple" | "detailed">("simple");
   const [homeScore, setHomeScore] = useState<number>(currentHomeScore ?? 0);
@@ -107,6 +117,13 @@ export default function QuickScoreModal({
     e.preventDefault();
     setErrorMsg(null);
 
+    const payload: QuickScoreSavePayload = { homeScore, awayScore, countsForStandings };
+    const isOptimistic = Boolean(onOptimisticSubmit);
+    if (onOptimisticSubmit) {
+      onOptimisticSubmit(payload);
+      onClose();
+    }
+
     startTransition(async () => {
       try {
         if (entryMode === "simple") {
@@ -131,8 +148,10 @@ export default function QuickScoreModal({
             }
           }
           if (res?.success) {
-            if (onSuccess) onSuccess();
-            onClose();
+            if (onSuccess) onSuccess(payload);
+            if (!isOptimistic) onClose();
+          } else if (isOptimistic) {
+            onRollback?.(res?.error || "Failed to record match score.");
           }
         } else {
           let res: any;
@@ -185,12 +204,18 @@ export default function QuickScoreModal({
             }
           }
           if (res?.success) {
-            if (onSuccess) onSuccess();
-            onClose();
+            if (onSuccess) onSuccess(payload);
+            if (!isOptimistic) onClose();
+          } else if (isOptimistic) {
+            onRollback?.(res?.error || "Failed to record match score.");
           }
         }
       } catch (err: any) {
-        setErrorMsg(err.message || "Failed to record match score.");
+        if (isOptimistic) {
+          onRollback?.(err?.message || "Failed to record match score.");
+        } else {
+          setErrorMsg(err.message || "Failed to record match score.");
+        }
       }
     });
   };

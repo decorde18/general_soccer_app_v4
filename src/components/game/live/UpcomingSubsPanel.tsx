@@ -85,8 +85,22 @@ export default function UpcomingSubsPanel(props: UpcomingSubsPanelProps) {
     setEditOutId(sub.outPlayerId ? String(sub.outPlayerId) : "");
   };
 
+  const otherPendingSubs = editingSub
+    ? pendingSubsList.filter((s) => String(s.subId) !== String(editingSub.subId))
+    : pendingSubsList;
+  const queuedOutIds = new Set(otherPendingSubs.map((s) => String(s.outPlayerId)));
+  const queuedInIds = new Set(otherPendingSubs.map((s) => String(s.inPlayerId)));
+
   const handleSaveEdit = () => {
     if (editingSub && onEditSub && (editInId || editOutId)) {
+      if (editOutId && queuedOutIds.has(String(editOutId))) {
+        toast.error("That player is already scheduled to sub out in another pending substitution.");
+        return;
+      }
+      if (editInId && queuedInIds.has(String(editInId))) {
+        toast.error("That player is already scheduled to sub in in another pending substitution.");
+        return;
+      }
       onEditSub(editingSub.subId, editInId, editOutId);
     }
     setEditingSub(null);
@@ -97,11 +111,15 @@ export default function UpcomingSubsPanel(props: UpcomingSubsPanelProps) {
   );
 
   const onFieldOptions = eligiblePlayers
-    .filter((p) => p.fieldStatus === "onField" || p.fieldStatus === "onFieldGk")
+    .filter(
+      (p) =>
+        (p.fieldStatus === "onField" || p.fieldStatus === "onFieldGk") &&
+        !queuedOutIds.has(String(p.playerGameId))
+    )
     .map((p) => ({ value: String(p.playerGameId), label: `#${p.jerseyNumber || "?"} ${p.fullName} (On Field)` }));
 
   const benchOptions = eligiblePlayers
-    .filter((p) => p.fieldStatus === "onBench")
+    .filter((p) => p.fieldStatus === "onBench" && !queuedInIds.has(String(p.playerGameId)))
     .map((p) => ({ value: String(p.playerGameId), label: `#${p.jerseyNumber || "?"} ${p.fullName} (Bench)` }));
 
   const getValue = (val: any) => (typeof val === "string" ? val : val?.target?.value ?? "");

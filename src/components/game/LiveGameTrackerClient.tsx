@@ -83,16 +83,18 @@ export default function LiveGameTrackerClient() {
   const GAME_STAGES = useGameStore.getState().GAME_STAGES;
   const currentStage = getGameStage();
 
-  // Auto-reopen MajorEventModal on reload/mount if active stoppage exists
+  // Auto-reopen MajorEventModal ONCE on initial reload/mount if an active stoppage already exists
+  const hasCheckedInitialStoppageRef = useRef(false);
   useEffect(() => {
-    if (!game) return;
+    if (!game || hasCheckedInitialStoppageRef.current) return;
+    hasCheckedInitialStoppageRef.current = true;
     const activeStoppage = game.gameEventsMajor?.find(
       (s) => s.end_time === null && s.period === (game.currentPeriodIndex || 0) + 1 && s.clock_should_run === 0
     );
     if (activeStoppage) {
       setIsMajorEventModalOpen(true);
     }
-  }, [game?.gameEventsMajor, game?.currentPeriodIndex]);
+  }, [game]);
 
   const router = useRouter();
 

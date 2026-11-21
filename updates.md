@@ -1,3 +1,61 @@
+### [2026-11-17 10:36] Schedule-Constrained Collision Engine & What-If Standings Simulator (Steps 38.2–38.4)
+- **Type**: Feature
+- **Summary**:
+  - **Schedule-Constrained Collision Engine (`standingsProjector.ts`, `standingsProjector.test.ts`)**:
+    - Added exact branch-and-bound point-conservation solver (`maxSimultaneousContenders`) accounting for head-to-head collisions among contenders and direct matches against the evaluated team, tightening `lowestPossibleFinish`, `highestPossibleFinish`, and clinch/elimination detection.
+    - Added unit test verifying a 1st-place team clinches Top 2 (`c-playoff`) when two chasers play each other in the final fixture.
+  - **Interactive "What-If" Standings Scenario Simulator (`/leagues/[leagueId]/scenarios`)**:
+    - Created `src/app/(mainAppLayout)/leagues/[leagueId]/scenarios/page.tsx` and `src/components/league/ScenarioSimulatorClient.tsx` with 1-click `[Home Win]`, `[Draw]`, `[Away Win]` controls, exact score inputs, live rank-shift indicators (`▲`/`▼`), smart presets (`Best Case`, `Worst Case`, `Favorites Win Out`, `Reset to Live`), shareable `?sim=...` URL encoding, and Print/PDF export.
+    - Added `What-If Simulator` tab link in `LeaguePageClient.tsx` and marked Steps 38.2–38.4 complete in `todo.md`.
+- **Modified Files**:
+  - src/lib/standings/standingsProjector.ts
+  - src/lib/standings/__tests__/standingsProjector.test.ts
+  - src/app/(mainAppLayout)/leagues/[leagueId]/scenarios/page.tsx
+  - src/components/league/ScenarioSimulatorClient.tsx
+  - src/components/league/LeaguePageClient.tsx
+  - todo.md
+  - updates.md
+
+### [2026-11-17 10:21] Score Reporting Center Age Filter, URL Query Param Sync & Batch Edit Previous Score Indicator
+- **Type**: Feature
+- **Summary**:
+  - Added an Age Group filter (`ageFilter` / `extractAgeGroup`) to `MasterScoreEntryClient.tsx`.
+  - Synced all Score Reporting Center filters (`season`, `league`, `age`, `status`, `type`, `standings`, `q`) with URL query parameters via `useSearchParams`, `usePathname`, and `router.replace`, wrapped in `<Suspense>` in `dashboard/scores/page.tsx`.
+  - Added a `Prev: X - Y` indicator under batch score inputs in both mobile and desktop views whenever a match already has a previously entered score.
+- **Modified Files**:
+  - src/components/dashboard/MasterScoreEntryClient.tsx
+  - src/app/(mainAppLayout)/dashboard/scores/page.tsx
+  - updates.md
+
+### [2026-11-17 09:08] Optimistic Updates in Score Reporting Center
+- **Type**: Feature / Bug Fix
+- **Summary**:
+  - Updated `MasterScoreEntryClient.tsx` (`handleSaveAllBatchScores`) to apply batch score edits (`homeScore`, `awayScore`, `status: "completed"`) optimistically before persisting in parallel, with per-match and full-batch rollback + error toast on failure.
+  - Updated `QuickScoreModal.tsx` (`onOptimisticSubmit`, `onRollback`, `QuickScoreSavePayload`) and `MasterScoreEntryClient.tsx` so single-match Quick Score edits update `homeScore`, `awayScore`, `countsForStandings`, and `status: "completed"` immediately and close the modal without waiting for the server round-trip, rolling back cleanly if persistence fails.
+- **Modified Files**:
+  - src/components/dashboard/MasterScoreEntryClient.tsx
+  - src/components/dashboard/QuickScoreModal.tsx
+  - updates.md
+
+### [2026-11-17 08:33] Fix Stoppage Modal Re-Open Loop & Prevent Duplicate Player in Pending Sub Edit
+- **Type**: Bug Fix
+- **Summary**:
+  - **Stoppage Modal Close Fix (`LiveGameTrackerClient.tsx`, `MajorEventModal.tsx`)**:
+    - Fixed the `useEffect` in `LiveGameTrackerClient.tsx` that watched `[game?.gameEventsMajor, game?.currentPeriodIndex]` and immediately re-opened `MajorEventModal` whenever any stopped-clock event or stoppage was added, preventing the modal from closing. Scoped auto-open to run once on initial mount/hydration (`hasCheckedInitialStoppageRef`).
+    - Reset `isSubmitting` immediately after `onClose()` in `handleStoppageSubmit` in `MajorEventModal.tsx`.
+  - **Pending Sub Edit Duplicate Guard (`UpcomingSubsPanel.tsx`, `gameSubsStore.ts`)**:
+    - Filtered `onFieldOptions` and `benchOptions` in the Edit Pending Substitution modal to exclude players already queued OUT/IN in other pending substitutions, and added duplicate validation in both `handleSaveEdit` and `updatePendingSub`.
+  - **New App Logo Mark (`Logo.tsx`, `public/logo-mark.jpg`)**:
+    - Replaced the placeholder `User` icon in `Logo.tsx` with a custom-designed emerald/slate soccer pitch & stopwatch shield emblem (`public/logo-mark.jpg`).
+- **Modified Files**:
+  - src/components/game/LiveGameTrackerClient.tsx
+  - src/components/game/live/MajorEventModal.tsx
+  - src/components/game/live/UpcomingSubsPanel.tsx
+  - src/stores/gameSubsStore.ts
+  - src/components/layout/Logo.tsx
+  - public/logo-mark.jpg
+  - updates.md
+
 ### [2026-11-13 10:52] Walk Full Ancestor Hierarchy & Inclusions for Division Standings & League Games
 - **Type**: Bug Fix
 - **Summary**:

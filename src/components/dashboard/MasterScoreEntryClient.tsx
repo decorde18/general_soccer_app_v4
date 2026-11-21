@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useMemo, useTransition } from "react";
+import React, { useState, useMemo, useTransition, useEffect } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   Trophy,
   Calendar,
@@ -67,15 +68,41 @@ function formatTime(timeStr: string | null) {
   return formatTimeStandard(timeStr);
 }
 
+function extractAgeGroup(game: MasterGameRow): string | null {
+  const combined = `${game.leagueName || ""} ${game.homeTeamName || ""} ${game.awayTeamName || ""}`;
+  const uMatch = combined.match(/\bU-?(\d{1,2})\b/i);
+  if (uMatch) return `U${uMatch[1]}`;
+  const gMatch = combined.match(/\b[BG](20\d{2})(?:\/\d{2})?\b/i);
+  if (gMatch) {
+    const birthYear = Number(gMatch[1]);
+    if (birthYear >= 2006 && birthYear <= 2020) {
+      return `U${2026 - birthYear}`;
+    }
+  }
+  if (/\bVarsity\b/i.test(combined)) return "Varsity";
+  if (/\bJV\b|\bJunior Varsity\b/i.test(combined)) return "JV";
+  return null;
+}
+
 export default function MasterScoreEntryClient({
   initialGames,
   canManage,
 }: MasterScoreEntryClientProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
   const [games, setGames] = useState<MasterGameRow[]>(initialGames);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "completed">("all");
-  const [gameTypeFilter, setGameTypeFilter] = useState<string>("all");
-  const [standingsFilter, setStandingsFilter] = useState<"all" | "yes" | "no">("all");
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get("q") || "");
+  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "completed">(() => {
+    const s = searchParams.get("status");
+    return s === "pending" || s === "completed" ? s : "all";
+  });
+  const [gameTypeFilter, setGameTypeFilter] = useState<string>(() => searchParams.get("type") || "all");
+  const [standingsFilter, setStandingsFilter] = useState<"all" | "yes" | "no">(() => {
+    const st = searchParams.get("standings");
+    return st === "yes" || st === "no" ? st : "all";
+  });
 
   // Season & Specific Tournament Filters
   const seasonOptions = useMemo(() => {
@@ -86,7 +113,7 @@ export default function MasterScoreEntryClient({
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [games]);
 
-  const [seasonFilter, setSeasonFilter] = useState<string>("all");
+  const [seasonFilter, setSeasonFilter] = useState<string>(() => searchParams.get("season") || "all");
 
   const leagueOptions = useMemo(() => {
     const set = new Set<string>();
@@ -96,7 +123,39 @@ export default function MasterScoreEntryClient({
     return Array.from(set).sort();
   }, [games]);
 
-  const [leagueFilter, setLeagueFilter] = useState<string>("all");
+  const [leagueFilter, setLeagueFilter] = useState<string>(() => searchParams.get("league") || "all");
+
+  const ageOptions = useMemo(() => {
+    const set = new Set<string>();
+    games.forEach((g) => {
+      const age = extractAgeGroup(g);
+      if (age) set.add(age);
+    });
+    return Array.from(set).sort((a, b) => {
+      const numA = Number(a.replace(/\D/g, "")) || 999;
+      const numB = Number(b.replace(/\D/g, "")) || 999;
+      if (numA !== numB) return numA - numB;
+      return a.localeCompare(b);
+    });
+  }, [games]);
+
+  const [ageFilter, setAgeFilter] = useState<string>(() => searchParams.get("age") || "all");
+
+  // Sync filters to URL query params
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (seasonFilter !== "all") params.set("season", seasonFilter);
+    if (leagueFilter !== "all") params.set("league", leagueFilter);
+    if (ageFilter !== "all") params.set("age", ageFilter);
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (gameTypeFilter !== "all") params.set("type", gameTypeFilter);
+    if (standingsFilter !== "all") params.set("standings", standingsFilter);
+    if (searchQuery.trim()) params.set("q", searchQuery.trim());
+
+    const qs = params.toString();
+    const targetUrl = qs ? `${pathname}?${qs}` : pathname;
+    router.replace(targetUrl, { scroll: false });
+  }, [seasonFilter, leagueFilter, ageFilter, statusFilter, gameTypeFilter, standingsFilter, searchQuery, pathname, router]);
 
   // Inline Batch Edit State
   const [isBatchEditMode, setIsBatchEditMode] = useState(false);
@@ -115,6 +174,9 @@ export default function MasterScoreEntryClient({
 
       // 2. Tournament / League Filter
       if (leagueFilter !== "all" && g.leagueName !== leagueFilter) return false;
+
+      // 2b. Age Filter
+      if (ageFilter !== "all" && extractAgeGroup(g) !== ageFilter) return false;
 
       // 3. Status Filter
       if (statusFilter === "pending" && g.status === "completed") return false;
@@ -147,7 +209,7 @@ export default function MasterScoreEntryClient({
 
       return true;
     });
-  }, [games, seasonFilter, leagueFilter, statusFilter, gameTypeFilter, standingsFilter, searchQuery]);
+  }, [games, seasonFilter, leagueFilter, ageFilter, statusFilter, gameTypeFilter, standingsFilter, searchQuery]);
 
   // Update batch score input values
   const handleBatchInputChange = (gameId: number, field: "home" | "away", val: string) => {
@@ -166,7 +228,7 @@ export default function MasterScoreEntryClient({
     });
   };
 
-  // Save all batch scores
+  // Save all batch scores (optimistic UI update + background persistence with rollback)
   const handleSaveAllBatchScores = async () => {
     const updatesToProcess = Object.entries(batchScores).filter(([_, s]) => s.home !== "" && s.away !== "");
     if (updatesToProcess.length === 0) {
@@ -174,59 +236,92 @@ export default function MasterScoreEntryClient({
       return;
     }
 
+    const previousGames = games;
+    const previousBatchScores = batchScores;
+    const optimisticPatch = new Map<number, { homeScore: number; awayScore: number }>();
+    for (const [gameIdStr, scoreObj] of updatesToProcess) {
+      optimisticPatch.set(Number(gameIdStr), {
+        homeScore: Number(scoreObj.home),
+        awayScore: Number(scoreObj.away),
+      });
+    }
+
+    // 1. Apply optimistic update immediately
+    setGames((prev) =>
+      prev.map((g) => {
+        const patch = optimisticPatch.get(g.id);
+        return patch
+          ? { ...g, homeScore: patch.homeScore, awayScore: patch.awayScore, status: "completed" }
+          : g;
+      })
+    );
+    setBatchScores({});
+    setIsBatchEditMode(false);
+
+    // 2. Persist to server in parallel and roll back on failure
     startBatchTransition(async () => {
       try {
-        let savedCount = 0;
-        const updatedGamesList = [...games];
+        const results = await Promise.allSettled(
+          updatesToProcess.map(async ([gameIdStr, scoreObj]) => {
+            const gameId = Number(gameIdStr);
+            const homeScoreNum = Number(scoreObj.home);
+            const awayScoreNum = Number(scoreObj.away);
+            const targetGame = previousGames.find((g) => g.id === gameId);
+            const countsForStandings = targetGame?.countsForStandings ?? true;
 
-        for (const [gameIdStr, scoreObj] of updatesToProcess) {
-          const gameId = Number(gameIdStr);
-          const homeScoreNum = Number(scoreObj.home);
-          const awayScoreNum = Number(scoreObj.away);
-
-          const targetGame = games.find((g) => g.id === gameId);
-          const countsForStandings = targetGame?.countsForStandings ?? true;
-
-          let res: any;
-          try {
-            res = await recordQuickScore({
-              gameId,
-              homeScore: homeScoreNum,
-              awayScore: awayScoreNum,
-              countsForStandings,
-            });
-          } catch (actionErr: any) {
-            if (actionErr.message?.includes("was not found on the server") || actionErr.message?.includes("Server Action")) {
-              res = await apiFetch("games/quick-score", "POST", {
+            let res: any;
+            try {
+              res = await recordQuickScore({
                 gameId,
                 homeScore: homeScoreNum,
                 awayScore: awayScoreNum,
                 countsForStandings,
               });
-            } else {
-              throw actionErr;
+            } catch (actionErr: any) {
+              if (actionErr.message?.includes("was not found on the server") || actionErr.message?.includes("Server Action")) {
+                res = await apiFetch("games/quick-score", "POST", {
+                  gameId,
+                  homeScore: homeScoreNum,
+                  awayScore: awayScoreNum,
+                  countsForStandings,
+                });
+              } else {
+                throw actionErr;
+              }
             }
-          }
+            if (!res?.success) {
+              throw new Error(res?.error || `Failed to save game #${gameId}`);
+            }
+            return gameId;
+          })
+        );
 
-          if (res.success) {
+        const failedGameIds = new Set<number>();
+        let savedCount = 0;
+        results.forEach((result, idx) => {
+          const gameId = Number(updatesToProcess[idx][0]);
+          if (result.status === "fulfilled") {
             savedCount++;
-            const idx = updatedGamesList.findIndex((g) => g.id === gameId);
-            if (idx !== -1) {
-              updatedGamesList[idx] = {
-                ...updatedGamesList[idx],
-                homeScore: homeScoreNum,
-                awayScore: awayScoreNum,
-                status: "completed",
-              };
-            }
+          } else {
+            failedGameIds.add(gameId);
           }
-        }
+        });
 
-        setGames(updatedGamesList);
-        setBatchScores({});
-        setIsBatchEditMode(false);
-        toast.success(`Successfully recorded scores for ${savedCount} matches!`);
+        if (failedGameIds.size > 0) {
+          setGames((prev) =>
+            prev.map((g) =>
+              failedGameIds.has(g.id)
+                ? (previousGames.find((orig) => orig.id === g.id) ?? g)
+                : g
+            )
+          );
+          toast.error(`Saved ${savedCount} match(es), but ${failedGameIds.size} failed and were reverted.`);
+        } else {
+          toast.success(`Successfully recorded scores for ${savedCount} matches!`);
+        }
       } catch (err: any) {
+        setGames(previousGames);
+        setBatchScores(previousBatchScores);
         toast.error("Error saving batch scores: " + err.message);
       }
     });
@@ -309,7 +404,7 @@ export default function MasterScoreEntryClient({
           </button>
         </div>
 
-        <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-center ${isMobileFilterOpen ? "grid" : "hidden sm:grid"}`}>
+        <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3 items-center ${isMobileFilterOpen ? "grid" : "hidden sm:grid"}`}>
           {/* Season Filter */}
           <div>
             <Select
@@ -334,6 +429,20 @@ export default function MasterScoreEntryClient({
               options={[
                 { value: "all", label: "All Tournaments & Leagues" },
                 ...leagueOptions.map((l) => ({ value: l, label: l })),
+              ]}
+            />
+          </div>
+
+          {/* Age Group Filter */}
+          <div>
+            <Select
+              width="full"
+              showPlaceholder={false}
+              value={ageFilter}
+              onChange={(e: any) => setAgeFilter(e.target.value)}
+              options={[
+                { value: "all", label: "All Ages" },
+                ...ageOptions.map((a) => ({ value: a, label: a })),
               ]}
             />
           </div>
@@ -484,24 +593,31 @@ export default function MasterScoreEntryClient({
                   {/* Score Display or Batch Input */}
                   <div className="col-span-4 flex justify-end">
                     {isBatchEditMode ? (
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="number"
-                          min="0"
-                          placeholder="H"
-                          value={batchVal ? batchVal.home : (game.homeScore ?? "")}
-                          onChange={(e) => handleBatchInputChange(game.id, "home", e.target.value)}
-                          className="w-11 text-center font-bold text-xs py-1.5 bg-background border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-primary"
-                        />
-                        <span className="text-muted font-bold">-</span>
-                        <input
-                          type="number"
-                          min="0"
-                          placeholder="A"
-                          value={batchVal ? batchVal.away : (game.awayScore ?? "")}
-                          onChange={(e) => handleBatchInputChange(game.id, "away", e.target.value)}
-                          className="w-11 text-center font-bold text-xs py-1.5 bg-background border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-primary"
-                        />
+                      <div className="flex flex-col items-end gap-1">
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="H"
+                            value={batchVal ? batchVal.home : (game.homeScore ?? "")}
+                            onChange={(e) => handleBatchInputChange(game.id, "home", e.target.value)}
+                            className="w-11 text-center font-bold text-xs py-1.5 bg-background border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-primary"
+                          />
+                          <span className="text-muted font-bold">-</span>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="A"
+                            value={batchVal ? batchVal.away : (game.awayScore ?? "")}
+                            onChange={(e) => handleBatchInputChange(game.id, "away", e.target.value)}
+                            className="w-11 text-center font-bold text-xs py-1.5 bg-background border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-primary"
+                          />
+                        </div>
+                        {game.homeScore !== null && game.awayScore !== null && (
+                          <span className="text-[10px] font-semibold text-amber-500">
+                            Prev: {game.homeScore} - {game.awayScore}
+                          </span>
+                        )}
                       </div>
                     ) : isCompleted && game.homeScore !== null && game.awayScore !== null ? (
                       <span className="inline-flex items-center gap-1 font-black text-sm text-text bg-background border border-border px-2.5 py-1 rounded-xl shadow-xs">
@@ -632,24 +748,31 @@ export default function MasterScoreEntryClient({
                     {/* Score (Normal vs Batch Input) */}
                     <td className="py-3 px-3 text-center whitespace-nowrap">
                       {isBatchEditMode ? (
-                        <div className="flex items-center justify-center gap-1.5">
-                          <input
-                            type="number"
-                            min="0"
-                            placeholder="H"
-                            value={batchVal ? batchVal.home : (game.homeScore ?? "")}
-                            onChange={(e) => handleBatchInputChange(game.id, "home", e.target.value)}
-                            className="w-12 text-center font-bold text-xs py-1 bg-background border border-border rounded-md focus:outline-none focus:ring-1 focus:ring-primary"
-                          />
-                          <span className="text-muted">-</span>
-                          <input
-                            type="number"
-                            min="0"
-                            placeholder="A"
-                            value={batchVal ? batchVal.away : (game.awayScore ?? "")}
-                            onChange={(e) => handleBatchInputChange(game.id, "away", e.target.value)}
-                            className="w-12 text-center font-bold text-xs py-1 bg-background border border-border rounded-md focus:outline-none focus:ring-1 focus:ring-primary"
-                          />
+                        <div className="flex flex-col items-center gap-1">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="H"
+                              value={batchVal ? batchVal.home : (game.homeScore ?? "")}
+                              onChange={(e) => handleBatchInputChange(game.id, "home", e.target.value)}
+                              className="w-12 text-center font-bold text-xs py-1 bg-background border border-border rounded-md focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                            <span className="text-muted">-</span>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="A"
+                              value={batchVal ? batchVal.away : (game.awayScore ?? "")}
+                              onChange={(e) => handleBatchInputChange(game.id, "away", e.target.value)}
+                              className="w-12 text-center font-bold text-xs py-1 bg-background border border-border rounded-md focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                          </div>
+                          {game.homeScore !== null && game.awayScore !== null && (
+                            <span className="text-[10px] font-semibold text-amber-500">
+                              Prev: {game.homeScore} - {game.awayScore}
+                            </span>
+                          )}
                         </div>
                       ) : isCompleted && game.homeScore !== null && game.awayScore !== null ? (
                         <span className="inline-flex items-center gap-1 font-black text-sm text-text bg-background border border-border px-2.5 py-1 rounded-lg">
@@ -719,15 +842,29 @@ export default function MasterScoreEntryClient({
           currentHomeScore={quickScoreGame.homeScore}
           currentAwayScore={quickScoreGame.awayScore}
           onClose={() => setQuickScoreGame(null)}
-          onSuccess={() => {
-            // Re-fetch / refresh games state locally when modal saves
+          onOptimisticSubmit={(payload) => {
+            const targetId = quickScoreGame.id;
             setGames((prev) =>
               prev.map((g) =>
-                g.id === quickScoreGame.id
-                  ? { ...g, status: "completed" }
+                g.id === targetId
+                  ? {
+                      ...g,
+                      homeScore: payload.homeScore,
+                      awayScore: payload.awayScore,
+                      countsForStandings: payload.countsForStandings,
+                      status: "completed",
+                    }
                   : g
               )
             );
+            toast.success("Score updated!");
+          }}
+          onRollback={(errMsg) => {
+            const snapshot = quickScoreGame;
+            setGames((prev) =>
+              prev.map((g) => (g.id === snapshot.id ? snapshot : g))
+            );
+            toast.error(errMsg || "Failed to save score; reverted changes.");
           }}
         />
       )}

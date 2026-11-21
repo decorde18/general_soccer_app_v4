@@ -809,22 +809,22 @@ We will overhaul the live tracking workspace at `/gamestats/[teamSeasonId]/[id]/
   - [x] **UI Presentation**:
     - Built toggleable `[Show Projections]` mode on standings table displaying `GR` (Games Remaining), `Max Pts`, `Proj. Finish` (e.g. `1st - 2nd`, `3rd`), and leader Magic Number `M#`.
 
-- [ ] **38.2 Schedule-Constrained Collision Engine (Head-to-Head & Mutual Exclusion Graph)**
-  - [ ] **Head-to-Head Point Collision**:
+- [x] **38.2 Schedule-Constrained Collision Engine (Head-to-Head & Mutual Exclusion Graph)**
+  - [x] **Head-to-Head Point Collision**:
     - Account for remaining fixtures where contenders play each other (points conservation rule: both teams cannot concurrently receive maximum win points).
-  - [ ] **Multi-Team Point Distribution Graph**:
+  - [x] **Multi-Team Point Distribution Graph**:
     - Analyze sub-graphs of remaining matches among 3+ teams fighting for playoff/relegation cutoffs to calculate the true mathematical upper and lower bounds.
-  - [ ] **Refined Clinch/Elimination Thresholds**:
+  - [x] **Refined Clinch/Elimination Thresholds**:
     - Tighten the finish range as remaining schedule converges towards season finale.
 
-- [ ] **38.3 Clinching & Elimination Detection ("Magic Numbers" & Dynamic Badges)**
-  - [ ] **League & Tournament Dynamics Integration**:
+- [x] **38.3 Clinching & Elimination Detection ("Magic Numbers" & Dynamic Badges)**
+  - [x] **League & Tournament Dynamics Integration**:
     - Evaluate clinching and elimination against active advancement targets from Step 37 (Division Title, Direct Playoff Spot, Wildcard Advancement, Relegation Survival).
-  - [ ] **Magic Number Calculator**:
+  - [x] **Magic Number Calculator**:
     - Calculate the exact number of points needed by Team A (or dropped by closest chaser Team B) to guarantee a specific rank or advancement position:
       $$\text{Magic Number} = (\text{Games Remaining}_B \times \text{Pts/Win}) + \text{Pts}_B - \text{Pts}_A + 1$$
       (adjusted for active tie-breaker advantages).
-  - [ ] **Status Badges & Symbols on Standings**:
+  - [x] **Status Badges & Symbols on Standings**:
     - `"c-div"` / `"y"`: Clinched Division / Conference Championship.
     - `"c-playoff"` / `"x"`: Clinched Postseason Berth / Advancement.
     - `"c-seed1"` / `"z"`: Clinched #1 Overall Seed / Home-Field Advantage.
@@ -832,22 +832,22 @@ We will overhaul the live tracking workspace at `/gamestats/[teamSeasonId]/[id]/
     - `"e-playoff"`: Mathematically eliminated from postseason/advancement contention.
     - Tooltips displaying the exact mathematical scenario (e.g., *"Eliminated: Maximum points (18) cannot reach 4th place (current 19 pts)"*).
 
-- [ ] **38.4 Interactive "What-If" Standings Scenario Simulator Page (`/leagues/[leagueId]/scenarios`)**
-  - [ ] **Dedicated What-If Sandbox Interface**:
+- [x] **38.4 Interactive "What-If" Standings Scenario Simulator Page (`/leagues/[leagueId]/scenarios`)**
+  - [x] **Dedicated What-If Sandbox Interface**:
     - Accessible via a dedicated tab on Division / League pages (`[Standings] [Schedule] [What-If Simulator]`).
     - Displays all remaining unplayed fixtures grouped by matchday / week with interactive outcome controls:
       - 1-Click Outcome Buttons: `[Home Win]`, `[Draw]`, `[Away Win]`.
       - Optional Exact Score inputs for goal differential and bonus point simulations.
-  - [ ] **Real-Time Client-Side Re-Calculation**:
+  - [x] **Real-Time Client-Side Re-Calculation**:
     - Instant reactive re-computation using the pure Standings & Tie-Breaker Engine (`@/lib/standings/standingsEngine.ts`).
     - Side-by-side or animated standings reordering with rank shift indicators (`▲ +2`, `▼ -1`, `=`).
     - Dynamic re-evaluation of clinching/elimination badges based on simulated outcomes.
-  - [ ] **Smart Scenario Presets**:
+  - [x] **Smart Scenario Presets**:
     - **"Best Case for [Team]"**: Automatically simulates remaining results to maximize selected team's finish.
     - **"Worst Case for [Team]"**: Automatically simulates results that minimize selected team's finish.
     - **"Table Leader Win-Out"**: Simulates favorite teams winning remaining games.
     - **"Reset to Live"**: Restores live actual results with one click.
-  - [ ] **Scenario Sharing & Export**:
+  - [x] **Scenario Sharing & Export**:
     - Export simulated scenario to PDF or copy URL with encoded outcome state (`?sim=...`) so coaches, players, and directors can share "What-If" playoff paths.
 
 ---

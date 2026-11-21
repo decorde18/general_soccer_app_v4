@@ -1320,6 +1320,7 @@ export default function MajorEventModal(props: MajorEventModalProps) {
     );
 
     // Always close modal immediately upon recording stoppage to prevent duplicate clicks
+    setIsSubmitting(false);
     onClose();
 
     const queuedSubs = getPendingSubsSync();

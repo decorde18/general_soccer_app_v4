@@ -459,6 +459,14 @@ export default function LeaguePageClient({
           <Calendar size={18} />
           <span>Full Tournament Schedule ({tournamentGames.length} Matches)</span>
         </button>
+
+        <Link
+          href={`/leagues/${leagueId}/scenarios`}
+          className="pb-3 flex items-center gap-2 border-b-2 border-transparent text-muted hover:text-primary transition-all"
+        >
+          <TrendingUp size={18} />
+          <span>What-If Simulator</span>
+        </Link>
       </div>
 
       {activeTab === "schedule" ? (

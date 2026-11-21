@@ -156,6 +156,31 @@ describe("Standings Projector & Clinch Engine", () => {
       expect(projections.get(101)!.gamesRemaining).toBe(2);
       expect(projections.get(102)!.gamesRemaining).toBe(2);
     });
+
+    it("resolves head-to-head point collision so leader clinches Top 2 when chasers play each other", () => {
+      // Team A has 15 pts (0 games left). Teams B and C each have 12 pts (1 game left, against EACH OTHER).
+      // Naive math thinks both B and C can reach 15 pts -> Team A lowestFinish = 3rd.
+      // Collision math knows at most ONE of B or C can reach 15 pts -> Team A lowestFinish = 2nd -> clinched Top 2!
+      const standings = [
+        { teamSeasonId: 101, teamName: "Team A", points: 15, gamesPlayed: 6, rank: 1 },
+        { teamSeasonId: 102, teamName: "Team B", points: 12, gamesPlayed: 5, rank: 2 },
+        { teamSeasonId: 103, teamName: "Team C", points: 12, gamesPlayed: 5, rank: 3 },
+      ];
+
+      const unplayed = [
+        { id: 1, homeTeamSeasonId: 102, awayTeamSeasonId: 103, status: "scheduled" },
+      ];
+
+      const projections = calculateStandingsProjections(standings, unplayed, null, {
+        playoffSpots: 2,
+      });
+
+      const a = projections.get(101)!;
+      expect(a.lowestPossibleFinish).toBe(2);
+      expect(a.finishRange).toBe("1st - 2nd");
+      expect(a.clinchBadge).toBe("c-playoff");
+      expect(a.clinchStatus).toBe("clinched_playoff");
+    });
   });
 });
 

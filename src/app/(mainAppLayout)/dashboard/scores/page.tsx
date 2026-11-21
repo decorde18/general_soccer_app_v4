@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense } from "react";
 import { requireSession } from "@/lib/auth/auth-utils";
 import { getGames } from "@/lib/data/queries";
 import prisma from "@/lib/prisma";
@@ -60,10 +60,12 @@ export default async function MasterScoresPage() {
 
   return (
     <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
-      <MasterScoreEntryClient
-        initialGames={formattedGames}
-        canManage={canManage}
-      />
+      <Suspense fallback={<div className="py-12 text-center text-sm text-muted">Loading score reporting center...</div>}>
+        <MasterScoreEntryClient
+          initialGames={formattedGames}
+          canManage={canManage}
+        />
+      </Suspense>
     </main>
   );
 }
