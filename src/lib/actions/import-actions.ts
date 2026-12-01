@@ -8,7 +8,11 @@ import { resolveOrCreateDivisionHierarchy } from "@/lib/actions/league-actions";
 import { deriveClubAbbreviation } from "@/lib/utils/teamName";
 import { discernVenueAndField, discernClubAndTeam, isTbdOrSeedTeam, normalizeTeamName } from "@/lib/utils/locationUtils";
 import { normalizeGender, GenderValue } from "@/lib/utils/gender";
-import { resolveHierarchyGameSettings, SYSTEM_DEFAULT_GAME_SETTINGS } from "@/lib/utils/gameRules";
+import {
+  resolveHierarchyGameSettings,
+  SYSTEM_DEFAULT_GAME_SETTINGS,
+  serializeCanonicalMatchRules,
+} from "@/lib/utils/gameRules";
 
 export interface TeamImportRecord {
   clubName: string;
@@ -949,12 +953,7 @@ export async function batchImportSchedule(
       console.error("Failed to resolve hierarchy match rules for imported game:", err);
     }
 
-    let parsedNotes: Record<string, any> = {};
-    if (notes) {
-      parsedNotes = { rawNotes: notes };
-    }
-    parsedNotes = { ...parsedNotes, ...matchSettings };
-    const finalNotesStr = JSON.stringify(parsedNotes);
+    const matchRulesStr = serializeCanonicalMatchRules(matchSettings);
 
     // 6. Create game with resolved settings
     const game = await prisma.games.create({
@@ -974,7 +973,8 @@ export async function batchImportSchedule(
         ot_if_tied: matchSettings.hasOvertime,
         ot_duration: matchSettings.overtimeDuration,
         so_if_tied: matchSettings.hasShootout,
-        notes: finalNotesStr,
+        match_rules: matchRulesStr,
+        notes: notes ? notes.trim() : null,
         status: resolvedStatus,
       },
     });

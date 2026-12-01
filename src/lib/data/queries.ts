@@ -13,6 +13,7 @@ import { calculateActivePlayerTimeOnField, getPlayerOnFieldIntervals } from "@/l
 import { fuzzyFilterPeople } from "@/lib/utils/fuzzySearch";
 import { calculateStandings } from "@/lib/standings/standingsEngine";
 import { resolveStandingsRuleset } from "@/lib/standings/resolveStandingsRuleset";
+import { safeParseMatchRules } from "@/lib/utils/gameRules";
 import type { StandingsTeamInput, StandingsGameInput } from "@/lib/types/standings";
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
@@ -1418,11 +1419,12 @@ function mapGameRow(r: any): Game {
     awayScore = 0;
 
     let hasShootout = false;
+    let hasGoalEvents = false;
 
     r.game_events_major?.forEach((major: any) => {
       if (major.event_type === "goal" || (major.game_events_goals && major.game_events_goals.length > 0)) {
         major.game_events_goals?.forEach((goal: any) => {
-          const isHomeScorer = goal.team_season_id === r.home_team_season_id;
+          hasGoalEvents = true;
           if (goal.team_season_id === r.home_team_season_id) {
             homeScore = (homeScore || 0) + 1;
           } else {
@@ -1452,7 +1454,39 @@ function mapGameRow(r: any): Game {
       }
     });
 
-    if (hasShootout) {
+    // Fallback to manual_score event when no detailed game_events_goals rows exist
+    let manualOutcomeStatus: string | null = null;
+    if (!hasGoalEvents) {
+      const manualScoreEvent = r.game_events_major?.find(
+        (m: any) => m.event_type === "manual_score" && m.details,
+      );
+      if (manualScoreEvent?.details) {
+        try {
+          const parsed =
+            typeof manualScoreEvent.details === "string"
+              ? JSON.parse(manualScoreEvent.details)
+              : manualScoreEvent.details;
+          if (typeof parsed?.home_score === "number") homeScore = parsed.home_score;
+          if (typeof parsed?.away_score === "number") awayScore = parsed.away_score;
+          if (parsed?.went_to_so) {
+            hasShootout = true;
+            if (typeof parsed.home_so_score === "number") homePenaltyScore = parsed.home_so_score;
+            if (typeof parsed.away_so_score === "number") awayPenaltyScore = parsed.away_so_score;
+          }
+          if (parsed?.is_forfeit) {
+            manualOutcomeStatus = "forfeit";
+          } else if (parsed?.went_to_so) {
+            manualOutcomeStatus = "penalty_kicks";
+          } else if (parsed?.went_to_ot) {
+            manualOutcomeStatus = "overtime";
+          }
+        } catch {}
+      }
+    }
+
+    if (manualOutcomeStatus) {
+      finalStatus = manualOutcomeStatus;
+    } else if (hasShootout) {
       finalStatus = "penalty_kicks";
     } else {
       let maxPeriod = 0;
@@ -1469,17 +1503,7 @@ function mapGameRow(r: any): Game {
     }
   }
 
-  let notesObj: any = {};
-  if (r.notes) {
-    try {
-      notesObj = JSON.parse(r.notes);
-      if (typeof notesObj === "string") {
-        try {
-          notesObj = JSON.parse(notesObj);
-        } catch {}
-      }
-    } catch {}
-  }
+  const parsedRules = safeParseMatchRules(r.match_rules);
 
   const primaryNode =
     r.game_league_nodes?.find((n: any) => n.is_primary) ||
@@ -1488,7 +1512,8 @@ function mapGameRow(r: any): Game {
   const nodeObj = primaryNode?.league_node_seasons?.league_nodes;
   const leagueName = leagueObj?.name || nodeObj?.name || null;
   const nodeName = nodeObj?.name || "";
-  const playersOnField = notesObj?.playersOnField ?? getPlayersOnFieldFromNodeName(nodeName);
+  const playersOnField =
+    parsedRules?.playersOnField ?? getPlayersOnFieldFromNodeName(nodeName);
 
   return {
     id: r.id,
@@ -1529,27 +1554,27 @@ function mapGameRow(r: any): Game {
     leagueName,
     settings: {
       playersOnField,
-      periodCount: r.default_reg_periods ?? 2,
-      periodDuration: r.period_duration ?? 2400,
-      hasOvertime: Boolean(r.ot_if_tied),
-      overtimePeriods: notesObj?.overtimePeriods ?? 2,
-      overtimeDuration: r.ot_duration ?? 600,
-      goldenGoal: Boolean(notesObj?.goldenGoal),
-      tiebreakerMode: notesObj?.tiebreakerMode ?? (r.ot_if_tied ? "overtime_then_pk" : r.so_if_tied ? "pk_only" : "none"),
-      hasShootout: Boolean(r.so_if_tied),
-      clockDirection: notesObj?.clockDirection ?? "up",
-      reentryRule: notesObj?.reentryRule ?? "unlimited",
-      maxTotalSubsPerTeam: notesObj?.maxTotalSubsPerTeam,
-      maxSubWindowsPerGame: notesObj?.maxSubWindowsPerGame,
-      maxSubWindowsPerHalf: notesObj?.maxSubWindowsPerHalf,
-      autoStopClockOnMajorEvent: notesObj?.autoStopClockOnMajorEvent ?? (
+      periodCount: parsedRules?.periodCount ?? r.default_reg_periods ?? 2,
+      periodDuration: parsedRules?.periodDuration ?? r.period_duration ?? 2400,
+      hasOvertime: parsedRules?.hasOvertime ?? Boolean(r.ot_if_tied),
+      overtimePeriods: parsedRules?.overtimePeriods ?? 2,
+      overtimeDuration: parsedRules?.overtimeDuration ?? r.ot_duration ?? 600,
+      goldenGoal: Boolean(parsedRules?.goldenGoal),
+      tiebreakerMode: parsedRules?.tiebreakerMode ?? (r.ot_if_tied ? "overtime_then_pk" : r.so_if_tied ? "pk_only" : "none"),
+      hasShootout: parsedRules?.hasShootout ?? Boolean(r.so_if_tied),
+      clockDirection: parsedRules?.clockDirection ?? "up",
+      reentryRule: parsedRules?.reentryRule ?? "unlimited",
+      maxTotalSubsPerTeam: parsedRules?.maxTotalSubsPerTeam,
+      maxSubWindowsPerGame: parsedRules?.maxSubWindowsPerGame,
+      maxSubWindowsPerHalf: parsedRules?.maxSubWindowsPerHalf,
+      autoStopClockOnMajorEvent: parsedRules?.autoStopClockOnMajorEvent ?? (
         Boolean(leagueName?.toLowerCase().match(/nfhs|high school|highschool|varsity|\bjv\b/))
       ),
-      clockRuleProfile: notesObj?.clockRuleProfile ?? (
+      clockRuleProfile: parsedRules?.clockRuleProfile ?? (
         leagueName?.toLowerCase().match(/nfhs|high school|highschool|varsity|\bjv\b/) ? "NFHS" : "USSF"
       ),
-      mercyRuleGoalDiff: notesObj?.mercyRuleGoalDiff ?? 5,
-      mercyRuleRunningClock: notesObj?.mercyRuleRunningClock ?? false,
+      mercyRuleGoalDiff: parsedRules?.mercyRuleGoalDiff ?? 5,
+      mercyRuleRunningClock: parsedRules?.mercyRuleRunningClock ?? false,
     },
   };
 }
@@ -2645,6 +2670,20 @@ export async function getTeamSeasonRecords(
       if (hasGoalEvents) {
         homeScore = eventHomeGoals;
         awayScore = eventAwayGoals;
+      } else {
+        const manualScoreEvent = g.game_events_major.find(
+          (m: any) => m.event_type === "manual_score" && m.details,
+        );
+        if (manualScoreEvent?.details) {
+          try {
+            const parsed =
+              typeof manualScoreEvent.details === "string"
+                ? JSON.parse(manualScoreEvent.details)
+                : manualScoreEvent.details;
+            if (typeof parsed?.home_score === "number") homeScore = parsed.home_score;
+            if (typeof parsed?.away_score === "number") awayScore = parsed.away_score;
+          } catch {}
+        }
       }
     }
 
@@ -2834,6 +2873,20 @@ export async function getTeamSeasonRecords(
       if (hasGoalEvents) {
         homeScore = eventHomeGoals;
         awayScore = eventAwayGoals;
+      } else {
+        const manualScoreEvent = g.game_events_major.find(
+          (m: any) => m.event_type === "manual_score" && m.details,
+        );
+        if (manualScoreEvent?.details) {
+          try {
+            const parsed =
+              typeof manualScoreEvent.details === "string"
+                ? JSON.parse(manualScoreEvent.details)
+                : manualScoreEvent.details;
+            if (typeof parsed?.home_score === "number") homeScore = parsed.home_score;
+            if (typeof parsed?.away_score === "number") awayScore = parsed.away_score;
+          } catch {}
+        }
       }
     }
     return {

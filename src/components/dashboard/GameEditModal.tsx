@@ -210,7 +210,7 @@ export default function GameEditModal({ game, onClose, onSuccess }: GameEditModa
           sublocationId: selectedSublocationId || null,
           periodDuration: durationNum * 60,
           videoLink: videoLink.trim() || null,
-          notes: JSON.stringify({ playersOnField: Number(playersOnField) }),
+          matchRules: { players_on_field: Number(playersOnField) },
         };
 
         // Only include competitionNodes if explicit nodes were selected or match is friendly.

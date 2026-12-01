@@ -323,6 +323,7 @@ model games {
   status                                               games_status?                @default(scheduled)
   game_type                                            games_game_type?             @default(league)
   notes                                                String?                      @db.Text
+  match_rules                                          String?                      @db.Text
   created_at                                           DateTime?                    @default(now()) @db.DateTime(0)
   modified_at                                          DateTime?                    @default(now()) @db.DateTime(0)
   default_reg_periods                                  Int                          @default(2) @db.TinyInt
@@ -383,6 +384,7 @@ model governing_bodies {
   name         String    @db.VarChar(255)
   abbreviation String?   @db.VarChar(50)
   website      String?   @db.VarChar(255)
+  match_rules  String?   @db.Text
   created_at   DateTime? @default(now()) @db.Timestamp(0)
   modified_at  DateTime? @default(now()) @db.Timestamp(0)
   leagues      leagues[]

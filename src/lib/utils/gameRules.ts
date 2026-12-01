@@ -24,25 +24,152 @@ export const SYSTEM_DEFAULT_GAME_SETTINGS: GameSettings = {
 };
 
 /**
+ * Normalize either canonical snake_case match_rules JSON keys or legacy camelCase keys
+ * into Partial<GameSettings>.
+ */
+export function normalizeMatchRulesObject(obj: Record<string, any>): Partial<GameSettings> {
+  const out: Partial<GameSettings> = {};
+
+  const playersOnField = obj.players_on_field ?? obj.playersOnField;
+  if (typeof playersOnField === "number") out.playersOnField = playersOnField;
+
+  const periodCount = obj.default_reg_periods ?? obj.periodCount;
+  if (typeof periodCount === "number") out.periodCount = periodCount;
+
+  const periodDuration = obj.period_duration ?? obj.periodDuration;
+  if (typeof periodDuration === "number") out.periodDuration = periodDuration;
+
+  const clockDirection = obj.clock_direction ?? obj.clockDirection;
+  if (clockDirection === "up" || clockDirection === "down") out.clockDirection = clockDirection;
+
+  const autoPause = obj.auto_pause_on_major_event ?? obj.autoStopClockOnMajorEvent;
+  if (typeof autoPause === "boolean") out.autoStopClockOnMajorEvent = autoPause;
+
+  const hasOvertime = obj.ot_if_tied ?? obj.hasOvertime;
+  if (typeof hasOvertime === "boolean") out.hasOvertime = hasOvertime;
+
+  const hasShootout = obj.so_if_tied ?? obj.hasShootout;
+  if (typeof hasShootout === "boolean") out.hasShootout = hasShootout;
+
+  const overtimeDuration = obj.ot_duration ?? obj.overtimeDuration;
+  if (typeof overtimeDuration === "number") out.overtimeDuration = overtimeDuration;
+
+  const overtimePeriods = obj.max_ot_periods ?? obj.min_ot_periods ?? obj.overtimePeriods;
+  if (typeof overtimePeriods === "number") out.overtimePeriods = overtimePeriods;
+
+  const goldenGoal = obj.golden_goal ?? obj.goldenGoal;
+  if (typeof goldenGoal === "boolean") out.goldenGoal = goldenGoal;
+
+  const reentryRule = obj.reentry_rule ?? obj.reentryRule;
+  if (typeof reentryRule === "string" && reentryRule.length > 0) {
+    out.reentryRule = reentryRule as GameSettings["reentryRule"];
+  }
+
+  const maxTotalSubs = obj.max_subs_per_game ?? obj.maxTotalSubsPerTeam;
+  if (typeof maxTotalSubs === "number") out.maxTotalSubsPerTeam = maxTotalSubs;
+
+  const maxWinGame = obj.max_sub_windows_per_game ?? obj.maxSubWindowsPerGame;
+  if (typeof maxWinGame === "number") out.maxSubWindowsPerGame = maxWinGame;
+
+  const maxWinHalf = obj.max_sub_windows_per_half ?? obj.maxSubWindowsPerHalf;
+  if (typeof maxWinHalf === "number") out.maxSubWindowsPerHalf = maxWinHalf;
+
+  if (typeof obj.tiebreakerMode === "string") {
+    out.tiebreakerMode = obj.tiebreakerMode as TiebreakerMode;
+  }
+  if (typeof obj.mercyRuleGoalDiff === "number") out.mercyRuleGoalDiff = obj.mercyRuleGoalDiff;
+  if (typeof obj.mercyRuleRunningClock === "boolean") out.mercyRuleRunningClock = obj.mercyRuleRunningClock;
+  if (typeof obj.clockRuleProfile === "string") {
+    out.clockRuleProfile = obj.clockRuleProfile as GameSettings["clockRuleProfile"];
+  }
+
+  return out;
+}
+
+/**
+ * Serialize Partial<GameSettings> into canonical snake_case match_rules JSON string.
+ */
+export function serializeCanonicalMatchRules(
+  settings?: Record<string, any> | null,
+): string | null {
+  if (!settings) return null;
+  const canonical: Record<string, any> = {};
+
+  const playersOnField = settings.players_on_field ?? settings.playersOnField;
+  if (typeof playersOnField === "number") canonical.players_on_field = playersOnField;
+
+  const periodCount = settings.default_reg_periods ?? settings.periodCount;
+  if (typeof periodCount === "number") canonical.default_reg_periods = periodCount;
+
+  const periodDuration = settings.period_duration ?? settings.periodDuration;
+  if (typeof periodDuration === "number") canonical.period_duration = periodDuration;
+
+  const clockDirection = settings.clock_direction ?? settings.clockDirection;
+  if (clockDirection === "up" || clockDirection === "down") canonical.clock_direction = clockDirection;
+
+  const autoPause = settings.auto_pause_on_major_event ?? settings.autoStopClockOnMajorEvent;
+  if (typeof autoPause === "boolean") canonical.auto_pause_on_major_event = autoPause;
+
+  const hasOvertime = settings.ot_if_tied ?? settings.hasOvertime;
+  if (typeof hasOvertime === "boolean") canonical.ot_if_tied = hasOvertime;
+
+  const hasShootout = settings.so_if_tied ?? settings.hasShootout;
+  if (typeof hasShootout === "boolean") canonical.so_if_tied = hasShootout;
+
+  const overtimeDuration = settings.ot_duration ?? settings.overtimeDuration;
+  if (typeof overtimeDuration === "number") canonical.ot_duration = overtimeDuration;
+
+  const minOt = settings.min_ot_periods ?? settings.overtimePeriods;
+  const maxOt = settings.max_ot_periods ?? settings.overtimePeriods;
+  if (typeof minOt === "number") canonical.min_ot_periods = minOt;
+  if (typeof maxOt === "number") canonical.max_ot_periods = maxOt;
+
+  const goldenGoal = settings.golden_goal ?? settings.goldenGoal;
+  if (typeof goldenGoal === "boolean") canonical.golden_goal = goldenGoal;
+
+  const reentryRule = settings.reentry_rule ?? settings.reentryRule;
+  if (typeof reentryRule === "string" && reentryRule.length > 0) canonical.reentry_rule = reentryRule;
+
+  const maxSubsGame = settings.max_subs_per_game ?? settings.maxTotalSubsPerTeam;
+  if (maxSubsGame !== undefined) canonical.max_subs_per_game = maxSubsGame ?? null;
+
+  if (settings.max_subs_per_half !== undefined) canonical.max_subs_per_half = settings.max_subs_per_half ?? null;
+
+  const maxWinGame = settings.max_sub_windows_per_game ?? settings.maxSubWindowsPerGame;
+  if (maxWinGame !== undefined) canonical.max_sub_windows_per_game = maxWinGame ?? null;
+
+  const maxWinHalf = settings.max_sub_windows_per_half ?? settings.maxSubWindowsPerHalf;
+  if (maxWinHalf !== undefined) canonical.max_sub_windows_per_half = maxWinHalf ?? null;
+
+  const presetKey = settings.preset_key ?? (settings.clockRuleProfile ? String(settings.clockRuleProfile).toLowerCase() : undefined);
+  if (presetKey !== undefined) canonical.preset_key = presetKey ?? null;
+
+  return Object.keys(canonical).length > 0 ? JSON.stringify(canonical) : null;
+}
+
+/**
  * Safely parse match rules JSON string or object into Partial<GameSettings>.
  */
 export function safeParseMatchRules(raw: unknown): Partial<GameSettings> | null {
   if (!raw) return null;
+  let obj: any = null;
   if (typeof raw === "object") {
-    return raw as Partial<GameSettings>;
-  }
-  if (typeof raw === "string") {
+    obj = raw;
+  } else if (typeof raw === "string") {
     try {
-      const parsed = JSON.parse(raw);
+      let parsed = JSON.parse(raw);
       if (typeof parsed === "string") {
-        return JSON.parse(parsed);
+        parsed = JSON.parse(parsed);
       }
-      return parsed;
+      if (parsed && typeof parsed === "object") {
+        obj = parsed;
+      }
     } catch {
       return null;
     }
   }
-  return null;
+  if (!obj) return null;
+  return normalizeMatchRulesObject(obj);
 }
 
 /**

@@ -4,7 +4,11 @@ import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { requireSession, verifyTeamAccess } from "@/lib/auth/auth-utils";
 import { parseGameDatesAndTimesUTC } from "@/lib/utils/dateTimeUtils";
-import { resolveHierarchyGameSettings } from "@/lib/utils/gameRules";
+import {
+  resolveHierarchyGameSettings,
+  safeParseMatchRules,
+  serializeCanonicalMatchRules,
+} from "@/lib/utils/gameRules";
 
 export interface CompetitionNodeInput {
   nodeId: number;
@@ -29,6 +33,7 @@ export interface CreateGameData {
   otDuration?: number; // seconds, default 600
   soIfTied?: boolean;
   notes?: string | null;
+  matchRules?: Record<string, any> | null;
   videoLink?: string | null;
   gameSettings?: Record<string, any>;
   allowConflictOverride?: boolean;
@@ -232,18 +237,8 @@ export async function createGame(data: CreateGameData) {
     }
   }
 
-  let parsedNotes: Record<string, any> = {};
-  if (data.notes) {
-    try {
-      parsedNotes = typeof data.notes === "string" ? JSON.parse(data.notes) : data.notes;
-    } catch {
-      parsedNotes = { rawNotes: data.notes };
-    }
-  }
-  if (effectiveSettings) {
-    parsedNotes = { ...parsedNotes, ...effectiveSettings };
-  }
-  const finalNotesStr = Object.keys(parsedNotes).length > 0 ? JSON.stringify(parsedNotes) : null;
+  const matchRulesStr = serializeCanonicalMatchRules(effectiveSettings || data.matchRules || null);
+  const plainNotesStr = data.notes && data.notes.trim().length > 0 ? data.notes.trim() : null;
 
   // 1. Create the game row
   const game = await prisma.games.create({
@@ -263,7 +258,8 @@ export async function createGame(data: CreateGameData) {
       ot_duration: effectiveSettings?.overtimeDuration ?? data.otDuration ?? 600,
       so_if_tied: effectiveSettings?.hasShootout ?? data.soIfTied ?? false,
       video_link: data.videoLink ? data.videoLink.trim() : null,
-      notes: finalNotesStr,
+      match_rules: matchRulesStr,
+      notes: plainNotesStr,
       status: "scheduled",
     },
   });
@@ -387,6 +383,11 @@ export async function updateGame(
   if (data.otDuration !== undefined) updateData.ot_duration = Number(data.otDuration);
   if (data.soIfTied !== undefined) updateData.so_if_tied = Boolean(data.soIfTied);
   if (data.notes !== undefined) updateData.notes = data.notes;
+  if (data.matchRules !== undefined) {
+    const existingRules = safeParseMatchRules(game.match_rules) || {};
+    const incomingRules = safeParseMatchRules(data.matchRules) || {};
+    updateData.match_rules = serializeCanonicalMatchRules({ ...existingRules, ...incomingRules });
+  }
   if (data.videoLink !== undefined) updateData.video_link = data.videoLink ? data.videoLink.trim() : null;
   if (data.status) updateData.status = data.status;
 
@@ -855,17 +856,8 @@ export async function getLatestGameDefaults(teamSeasonId: number) {
 
   if (!latestGame) return null;
 
-  let playersOnField = 11;
-  if (latestGame.notes) {
-    try {
-      const parsed = JSON.parse(latestGame.notes);
-      if (parsed?.playersOnField && typeof parsed.playersOnField === "number") {
-        playersOnField = parsed.playersOnField;
-      }
-    } catch {
-      // not json or no playersOnField
-    }
-  }
+  const parsedRules = safeParseMatchRules(latestGame.match_rules);
+  const playersOnField = parsedRules?.playersOnField ?? 11;
 
   return {
     locationId: latestGame.location_id,

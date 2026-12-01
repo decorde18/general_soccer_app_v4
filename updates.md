@@ -1,3 +1,22 @@
+### [2026-12-01 16:36] Sync Shared DB Schema (games.match_rules, governing_bodies.match_rules, manual_score)
+- **Type**: Refactor / Feature
+- **Summary**:
+  - **Prisma Schema (`prisma/schema.prisma`)**: Added `match_rules String? @db.Text` to `games` and `governing_bodies`, and regenerated the Prisma client (`npx prisma generate`).
+  - **Canonical `match_rules` Normalization (`gameRules.ts`, `gameRules.test.ts`)**: Updated `safeParseMatchRules` to accept both canonical `snake_case` keys and legacy `camelCase` keys, and added `serializeCanonicalMatchRules` to write canonical `snake_case` JSON.
+  - **Decoupled `games.notes` from Match Rules (`gameSettings-actions.ts`, `game-actions.ts`, `import-actions.ts`, `GameEditModal.tsx`, `gameStore.ts`, `queries.ts`)**: Switched all game rule reads and writes to `games.match_rules`, leaving `games.notes` strictly for plain-text match notes.
+  - **`manual_score` Score Compatibility (`queries.ts`)**: Added fallback in `mapGameRow` and `getTeamSeasonRecords` to read `event_type = "manual_score"` JSON `details` when no `game_events_goals` rows exist.
+- **Modified Files**:
+  - prisma/schema.prisma
+  - src/lib/utils/gameRules.ts
+  - src/lib/utils/__tests__/gameRules.test.ts
+  - src/lib/actions/gameSettings-actions.ts
+  - src/lib/actions/game-actions.ts
+  - src/lib/actions/import-actions.ts
+  - src/components/dashboard/GameEditModal.tsx
+  - src/stores/gameStore.ts
+  - src/lib/data/queries.ts
+  - updates.md
+
 ### [2026-11-17 10:36] Schedule-Constrained Collision Engine & What-If Standings Simulator (Steps 38.2–38.4)
 - **Type**: Feature
 - **Summary**:

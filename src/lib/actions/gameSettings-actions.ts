@@ -3,6 +3,7 @@
 import prisma from "@/lib/prisma";
 import { requireSession, verifyGameAccess } from "../auth/auth-utils";
 import { revalidatePath } from "next/cache";
+import { safeParseMatchRules, serializeCanonicalMatchRules } from "@/lib/utils/gameRules";
 
 interface GameSettingsInput {
   playersOnField?: number;
@@ -35,62 +36,39 @@ export async function updateGameSettings(
   // 2. Verify user has game access to update match settings
   await verifyGameAccess(gameId, teamSeasonId);
 
-  // Read existing game notes to preserve JSON object
+  // Read existing game.match_rules (dedicated JSON column; games.notes is reserved for plain-text notes)
   const existingGame = await prisma.games.findUnique({
     where: { id: gameId },
-    select: { notes: true },
+    select: { match_rules: true },
   });
 
-  let notesObj: Record<string, any> = {};
-  if (existingGame?.notes) {
-    try {
-      notesObj = JSON.parse(existingGame.notes);
-      if (typeof notesObj === "string") {
-        try {
-          notesObj = JSON.parse(notesObj);
-        } catch {}
-      }
-    } catch {
-      notesObj = { rawNotes: existingGame.notes };
-    }
-  }
+  const existingRules = safeParseMatchRules(existingGame?.match_rules) || {};
+  const mergedRules = {
+    ...existingRules,
+    ...(typeof settings.playersOnField === "number" ? { playersOnField: settings.playersOnField } : {}),
+    ...(settings.reentryRule ? { reentryRule: settings.reentryRule } : {}),
+    ...(settings.maxTotalSubsPerTeam !== undefined ? { maxTotalSubsPerTeam: settings.maxTotalSubsPerTeam } : {}),
+    ...(settings.maxSubWindowsPerGame !== undefined ? { maxSubWindowsPerGame: settings.maxSubWindowsPerGame } : {}),
+    ...(settings.maxSubWindowsPerHalf !== undefined ? { maxSubWindowsPerHalf: settings.maxSubWindowsPerHalf } : {}),
+    ...(typeof settings.autoStopClockOnMajorEvent === "boolean"
+      ? { autoStopClockOnMajorEvent: settings.autoStopClockOnMajorEvent }
+      : {}),
+    ...(typeof settings.mercyRuleGoalDiff === "number" ? { mercyRuleGoalDiff: settings.mercyRuleGoalDiff } : {}),
+    ...(typeof settings.mercyRuleRunningClock === "boolean"
+      ? { mercyRuleRunningClock: settings.mercyRuleRunningClock }
+      : {}),
+    ...(typeof settings.goldenGoal === "boolean" ? { goldenGoal: settings.goldenGoal } : {}),
+    ...(settings.tiebreakerMode ? { tiebreakerMode: settings.tiebreakerMode } : {}),
+    ...(typeof settings.overtimePeriods === "number" ? { overtimePeriods: settings.overtimePeriods } : {}),
+    ...(settings.clockDirection ? { clockDirection: settings.clockDirection } : {}),
+    periodCount: Number(settings.periodCount),
+    periodDuration: Number(settings.periodDuration),
+    hasOvertime: Boolean(settings.hasOvertime),
+    overtimeDuration: Number(settings.overtimeDuration),
+    hasShootout: Boolean(settings.hasShootout),
+  };
 
-  if (typeof settings.playersOnField === "number") {
-    notesObj.playersOnField = settings.playersOnField;
-  }
-  if (settings.reentryRule) {
-    notesObj.reentryRule = settings.reentryRule;
-  }
-  if (typeof settings.maxTotalSubsPerTeam === "number" || settings.maxTotalSubsPerTeam === undefined) {
-    notesObj.maxTotalSubsPerTeam = settings.maxTotalSubsPerTeam;
-  }
-  if (typeof settings.maxSubWindowsPerGame === "number" || settings.maxSubWindowsPerGame === undefined) {
-    notesObj.maxSubWindowsPerGame = settings.maxSubWindowsPerGame;
-  }
-  if (typeof settings.maxSubWindowsPerHalf === "number" || settings.maxSubWindowsPerHalf === undefined) {
-    notesObj.maxSubWindowsPerHalf = settings.maxSubWindowsPerHalf;
-  }
-  if (typeof settings.autoStopClockOnMajorEvent === "boolean") {
-    notesObj.autoStopClockOnMajorEvent = settings.autoStopClockOnMajorEvent;
-  }
-  if (typeof settings.mercyRuleGoalDiff === "number") {
-    notesObj.mercyRuleGoalDiff = settings.mercyRuleGoalDiff;
-  }
-  if (typeof settings.mercyRuleRunningClock === "boolean") {
-    notesObj.mercyRuleRunningClock = settings.mercyRuleRunningClock;
-  }
-  if (typeof settings.goldenGoal === "boolean") {
-    notesObj.goldenGoal = settings.goldenGoal;
-  }
-  if (settings.tiebreakerMode) {
-    notesObj.tiebreakerMode = settings.tiebreakerMode;
-  }
-  if (typeof settings.overtimePeriods === "number") {
-    notesObj.overtimePeriods = settings.overtimePeriods;
-  }
-  if (settings.clockDirection) {
-    notesObj.clockDirection = settings.clockDirection;
-  }
+  const matchRulesStr = serializeCanonicalMatchRules(mergedRules);
 
   // 3. Update the game columns
   await prisma.games.update({
@@ -101,7 +79,7 @@ export async function updateGameSettings(
       ot_if_tied: Boolean(settings.hasOvertime),
       ot_duration: Number(settings.overtimeDuration),
       so_if_tied: Boolean(settings.hasShootout),
-      notes: JSON.stringify(notesObj),
+      match_rules: matchRulesStr,
     },
   });
 

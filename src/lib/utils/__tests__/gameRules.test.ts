@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   SYSTEM_DEFAULT_GAME_SETTINGS,
   safeParseMatchRules,
+  serializeCanonicalMatchRules,
   mergeGameSettings,
   inferRulesFromNodeName,
   resolveHierarchyGameSettings,
@@ -28,6 +29,28 @@ describe("Game Rules & Hierarchy Inheritance Standard", () => {
 
     const parsedFromObj = safeParseMatchRules({ playersOnField: 7 });
     expect(parsedFromObj?.playersOnField).toBe(7);
+
+    const parsedCanonical = safeParseMatchRules(
+      '{"players_on_field":9,"default_reg_periods":2,"period_duration":1800,"clock_direction":"down","auto_pause_on_major_event":true,"reentry_rule":"once_per_half"}'
+    );
+    expect(parsedCanonical?.playersOnField).toBe(9);
+    expect(parsedCanonical?.periodCount).toBe(2);
+    expect(parsedCanonical?.periodDuration).toBe(1800);
+    expect(parsedCanonical?.clockDirection).toBe("down");
+    expect(parsedCanonical?.autoStopClockOnMajorEvent).toBe(true);
+    expect(parsedCanonical?.reentryRule).toBe("once_per_half");
+
+    const serialized = serializeCanonicalMatchRules({
+      playersOnField: 9,
+      periodDuration: 1800,
+      autoStopClockOnMajorEvent: true,
+      reentryRule: "once_per_half",
+    });
+    const roundTripped = JSON.parse(serialized!);
+    expect(roundTripped.players_on_field).toBe(9);
+    expect(roundTripped.period_duration).toBe(1800);
+    expect(roundTripped.auto_pause_on_major_event).toBe(true);
+    expect(roundTripped.reentry_rule).toBe("once_per_half");
   });
 
   it("merges game settings and maintains tiebreaker coherence", () => {

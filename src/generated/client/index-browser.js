@@ -326,6 +326,7 @@ exports.Prisma.GamesScalarFieldEnum = {
   status: 'status',
   game_type: 'game_type',
   notes: 'notes',
+  match_rules: 'match_rules',
   created_at: 'created_at',
   modified_at: 'modified_at',
   default_reg_periods: 'default_reg_periods',
@@ -362,6 +363,7 @@ exports.Prisma.Governing_bodiesScalarFieldEnum = {
   name: 'name',
   abbreviation: 'abbreviation',
   website: 'website',
+  match_rules: 'match_rules',
   created_at: 'created_at',
   modified_at: 'modified_at'
 };

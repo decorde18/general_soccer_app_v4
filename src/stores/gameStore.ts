@@ -5,6 +5,7 @@ import {
   calculateGameTime,
   calculatePeriodTime,
 } from "@/lib/utils/dateTimeUtils";
+import { safeParseMatchRules } from "@/lib/utils/gameRules";
 import useGameSubsStore from "./gameSubsStore";
 import useGamePlayersStore from "./gamePlayersStore";
 import { enqueueOfflineMutation } from "@/lib/offline/offlineSync";
@@ -227,7 +228,11 @@ const useGameStore = create<GameStoreState>((set, get) => {
           return { notFound: true };
         }
 
-        const dbGame = { ...(rawGameRecord || {}), ...(dbGameView || {}) };
+        const dbGame = {
+          ...(rawGameRecord || {}),
+          ...(dbGameView || {}),
+          match_rules: rawGameRecord?.match_rules ?? dbGameView?.match_rules ?? null,
+        };
 
         // Fetch OT configuration
         const [otConfig]: OtConfig[] = await apiFetch(
@@ -339,20 +344,14 @@ const useGameStore = create<GameStoreState>((set, get) => {
             : `${dbGame.home_club_name} ${dbGame.home_team_name}`,
         };
 
-        // Build game settings
+        // Build game settings from dedicated games.match_rules column
+        const parsedMatchRules = safeParseMatchRules(dbGame.match_rules);
+
         const settings: GameSettings = {
           ...DEFAULT_GAME_SETTINGS,
           playersOnField: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (typeof parsed === "object" && parsed !== null && typeof parsed.playersOnField === "number") {
-                  return parsed.playersOnField;
-                }
-              } catch {}
+            if (typeof parsedMatchRules?.playersOnField === "number") {
+              return parsedMatchRules.playersOnField;
             }
             const nodeName = dbGame.league_node_names || dbGame.league_name || "";
             if (nodeName.includes("7v7") || nodeName.includes("7-v-7") || nodeName.includes("U9") || nodeName.includes("U10")) return 7;
@@ -360,149 +359,42 @@ const useGameStore = create<GameStoreState>((set, get) => {
             if (nodeName.includes("5v5") || nodeName.includes("5-v-5")) return 5;
             return DEFAULT_GAME_SETTINGS.playersOnField;
           })(),
-          periodCount: parseInt(dbGame.default_reg_periods) || 2,
-          periodDuration: dbGame.period_duration !== undefined && dbGame.period_duration !== null
-            ? Number(dbGame.period_duration)
-            : DEFAULT_GAME_SETTINGS.periodDuration,
-          overtimePeriods: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && typeof parsed.overtimePeriods === "number") {
-                  return parsed.overtimePeriods;
-                }
-              } catch {}
-            }
-            return otConfig?.max_ot_periods ? parseInt(String(otConfig.max_ot_periods)) : 2;
-          })(),
-          overtimeDuration: dbGame.ot_duration !== undefined && dbGame.ot_duration !== null
-            ? Number(dbGame.ot_duration)
-            : (otConfig?.default_ot_1_minutes
-                ? parseInt(String(otConfig.default_ot_1_minutes)) * 60
-                : DEFAULT_GAME_SETTINGS.overtimeDuration),
-          goldenGoal: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && typeof parsed.goldenGoal === "boolean") {
-                  return parsed.goldenGoal;
-                }
-              } catch {}
-            }
-            return false;
-          })(),
+          periodCount:
+            parsedMatchRules?.periodCount ??
+            (parseInt(dbGame.default_reg_periods) || 2),
+          periodDuration:
+            parsedMatchRules?.periodDuration ??
+            (dbGame.period_duration !== undefined && dbGame.period_duration !== null
+              ? Number(dbGame.period_duration)
+              : DEFAULT_GAME_SETTINGS.periodDuration),
+          overtimePeriods:
+            parsedMatchRules?.overtimePeriods ??
+            (otConfig?.max_ot_periods ? parseInt(String(otConfig.max_ot_periods)) : 2),
+          overtimeDuration:
+            parsedMatchRules?.overtimeDuration ??
+            (dbGame.ot_duration !== undefined && dbGame.ot_duration !== null
+              ? Number(dbGame.ot_duration)
+              : (otConfig?.default_ot_1_minutes
+                  ? parseInt(String(otConfig.default_ot_1_minutes)) * 60
+                  : DEFAULT_GAME_SETTINGS.overtimeDuration)),
+          goldenGoal: parsedMatchRules?.goldenGoal ?? false,
           tiebreakerMode: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && parsed.tiebreakerMode) {
-                  return parsed.tiebreakerMode;
-                }
-              } catch {}
+            if (parsedMatchRules?.tiebreakerMode) {
+              return parsedMatchRules.tiebreakerMode;
             }
-            return (dbGame.ot_if_tied ?? (otConfig?.ot_if_tied === 1))
-              ? "overtime_then_pk"
-              : (dbGame.so_if_tied ?? (otConfig?.so_if_tied === 1))
-              ? "pk_only"
-              : "none";
+            const hasOt = parsedMatchRules?.hasOvertime ?? dbGame.ot_if_tied ?? (otConfig?.ot_if_tied === 1);
+            const hasSo = parsedMatchRules?.hasShootout ?? dbGame.so_if_tied ?? (otConfig?.so_if_tied === 1);
+            return hasOt ? "overtime_then_pk" : hasSo ? "pk_only" : "none";
           })(),
-          hasShootout: dbGame.so_if_tied ?? (otConfig?.so_if_tied === 1),
-          clockDirection: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && parsed.clockDirection) {
-                  return parsed.clockDirection;
-                }
-              } catch {}
-            }
-            return "up";
-          })(),
-          reentryRule: (() => {
-            if (dbGame.reentry_rule) return dbGame.reentry_rule;
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && parsed.reentryRule) {
-                  return parsed.reentryRule;
-                }
-              } catch {
-                if (dbGame.notes.includes("reentryRule:")) {
-                  const match = dbGame.notes.match(/reentryRule:\s*([a_z_]+)/i);
-                  if (match?.[1]) return match[1];
-                }
-              }
-            }
-            return DEFAULT_GAME_SETTINGS.reentryRule;
-          })(),
-          maxTotalSubsPerTeam: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && typeof parsed.maxTotalSubsPerTeam === "number") {
-                  return parsed.maxTotalSubsPerTeam;
-                }
-              } catch {}
-            }
-            return undefined;
-          })(),
-          maxSubWindowsPerGame: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && typeof parsed.maxSubWindowsPerGame === "number") {
-                  return parsed.maxSubWindowsPerGame;
-                }
-              } catch {}
-            }
-            return undefined;
-          })(),
-          maxSubWindowsPerHalf: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && typeof parsed.maxSubWindowsPerHalf === "number") {
-                  return parsed.maxSubWindowsPerHalf;
-                }
-              } catch {}
-            }
-            return undefined;
-          })(),
+          hasShootout: parsedMatchRules?.hasShootout ?? dbGame.so_if_tied ?? (otConfig?.so_if_tied === 1),
+          clockDirection: parsedMatchRules?.clockDirection ?? "up",
+          reentryRule: dbGame.reentry_rule || parsedMatchRules?.reentryRule || DEFAULT_GAME_SETTINGS.reentryRule,
+          maxTotalSubsPerTeam: parsedMatchRules?.maxTotalSubsPerTeam,
+          maxSubWindowsPerGame: parsedMatchRules?.maxSubWindowsPerGame,
+          maxSubWindowsPerHalf: parsedMatchRules?.maxSubWindowsPerHalf,
           autoStopClockOnMajorEvent: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && typeof parsed.autoStopClockOnMajorEvent === "boolean") {
-                  return parsed.autoStopClockOnMajorEvent;
-                }
-              } catch {}
+            if (typeof parsedMatchRules?.autoStopClockOnMajorEvent === "boolean") {
+              return parsedMatchRules.autoStopClockOnMajorEvent;
             }
             const nodeName = (dbGame.league_node_names || dbGame.league_name || "").toLowerCase();
             if (
@@ -517,34 +409,8 @@ const useGameStore = create<GameStoreState>((set, get) => {
             }
             return false;
           })(),
-          mercyRuleGoalDiff: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && typeof parsed.mercyRuleGoalDiff === "number") {
-                  return parsed.mercyRuleGoalDiff;
-                }
-              } catch {}
-            }
-            return 5;
-          })(),
-          mercyRuleRunningClock: (() => {
-            if (dbGame.notes) {
-              try {
-                let parsed = JSON.parse(dbGame.notes);
-                if (typeof parsed === "string") {
-                  try { parsed = JSON.parse(parsed); } catch {}
-                }
-                if (parsed && typeof parsed === "object" && typeof parsed.mercyRuleRunningClock === "boolean") {
-                  return parsed.mercyRuleRunningClock;
-                }
-              } catch {}
-            }
-            return false;
-          })(),
+          mercyRuleGoalDiff: parsedMatchRules?.mercyRuleGoalDiff ?? 5,
+          mercyRuleRunningClock: parsedMatchRules?.mercyRuleRunningClock ?? false,
         };
 
         // Build periods array (all timestamps are Unix ms from DB BIGINT)

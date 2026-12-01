@@ -52,10 +52,16 @@ NEXT_PUBLIC_DEV_AUTO_SIGNIN=false
 If you modify tables, columns, or relations directly in the MySQL database (outside of Prisma / this app):
 
 1. **Pull the latest database schema into Prisma**:
-   ```bash
-   npx prisma db pull
-   ```
-   This introspects your database (using `DATABASE_URL` in `.env`) and updates `prisma/schema.prisma` to mirror your database's current state.
+
+Copy only the changed fields/models into the other repo's prisma/schema.prisma
+
+Instead of prisma db pull, edit prisma/schema.prisma directly to add/update just the new column(s), model(s), or enum(s).
+
+```bash
+npx prisma db pull
+```
+
+This introspects your database (using `DATABASE_URL` in `.env`) and updates `prisma/schema.prisma` to mirror your database's current state.
 
 2. **Re-generate the TypeScript Prisma Client**:
    ```bash

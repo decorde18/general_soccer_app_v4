@@ -23337,6 +23337,7 @@ export namespace Prisma {
     status: $Enums.games_status | null
     game_type: $Enums.games_game_type | null
     notes: string | null
+    match_rules: string | null
     created_at: Date | null
     modified_at: Date | null
     default_reg_periods: number | null
@@ -23363,6 +23364,7 @@ export namespace Prisma {
     status: $Enums.games_status | null
     game_type: $Enums.games_game_type | null
     notes: string | null
+    match_rules: string | null
     created_at: Date | null
     modified_at: Date | null
     default_reg_periods: number | null
@@ -23389,6 +23391,7 @@ export namespace Prisma {
     status: number
     game_type: number
     notes: number
+    match_rules: number
     created_at: number
     modified_at: number
     default_reg_periods: number
@@ -23441,6 +23444,7 @@ export namespace Prisma {
     status?: true
     game_type?: true
     notes?: true
+    match_rules?: true
     created_at?: true
     modified_at?: true
     default_reg_periods?: true
@@ -23467,6 +23471,7 @@ export namespace Prisma {
     status?: true
     game_type?: true
     notes?: true
+    match_rules?: true
     created_at?: true
     modified_at?: true
     default_reg_periods?: true
@@ -23493,6 +23498,7 @@ export namespace Prisma {
     status?: true
     game_type?: true
     notes?: true
+    match_rules?: true
     created_at?: true
     modified_at?: true
     default_reg_periods?: true
@@ -23606,6 +23612,7 @@ export namespace Prisma {
     status: $Enums.games_status | null
     game_type: $Enums.games_game_type | null
     notes: string | null
+    match_rules: string | null
     created_at: Date | null
     modified_at: Date | null
     default_reg_periods: number
@@ -23651,6 +23658,7 @@ export namespace Prisma {
     status?: boolean
     game_type?: boolean
     notes?: boolean
+    match_rules?: boolean
     created_at?: boolean
     modified_at?: boolean
     default_reg_periods?: boolean
@@ -23694,6 +23702,7 @@ export namespace Prisma {
     status?: boolean
     game_type?: boolean
     notes?: boolean
+    match_rules?: boolean
     created_at?: boolean
     modified_at?: boolean
     default_reg_periods?: boolean
@@ -23758,6 +23767,7 @@ export namespace Prisma {
       status: $Enums.games_status | null
       game_type: $Enums.games_game_type | null
       notes: string | null
+      match_rules: string | null
       created_at: Date | null
       modified_at: Date | null
       default_reg_periods: number
@@ -24165,6 +24175,7 @@ export namespace Prisma {
     readonly status: FieldRef<"games", 'games_status'>
     readonly game_type: FieldRef<"games", 'games_game_type'>
     readonly notes: FieldRef<"games", 'String'>
+    readonly match_rules: FieldRef<"games", 'String'>
     readonly created_at: FieldRef<"games", 'DateTime'>
     readonly modified_at: FieldRef<"games", 'DateTime'>
     readonly default_reg_periods: FieldRef<"games", 'Int'>
@@ -25751,6 +25762,7 @@ export namespace Prisma {
     name: string | null
     abbreviation: string | null
     website: string | null
+    match_rules: string | null
     created_at: Date | null
     modified_at: Date | null
   }
@@ -25760,6 +25772,7 @@ export namespace Prisma {
     name: string | null
     abbreviation: string | null
     website: string | null
+    match_rules: string | null
     created_at: Date | null
     modified_at: Date | null
   }
@@ -25769,6 +25782,7 @@ export namespace Prisma {
     name: number
     abbreviation: number
     website: number
+    match_rules: number
     created_at: number
     modified_at: number
     _all: number
@@ -25788,6 +25802,7 @@ export namespace Prisma {
     name?: true
     abbreviation?: true
     website?: true
+    match_rules?: true
     created_at?: true
     modified_at?: true
   }
@@ -25797,6 +25812,7 @@ export namespace Prisma {
     name?: true
     abbreviation?: true
     website?: true
+    match_rules?: true
     created_at?: true
     modified_at?: true
   }
@@ -25806,6 +25822,7 @@ export namespace Prisma {
     name?: true
     abbreviation?: true
     website?: true
+    match_rules?: true
     created_at?: true
     modified_at?: true
     _all?: true
@@ -25902,6 +25919,7 @@ export namespace Prisma {
     name: string
     abbreviation: string | null
     website: string | null
+    match_rules: string | null
     created_at: Date | null
     modified_at: Date | null
     _count: Governing_bodiesCountAggregateOutputType | null
@@ -25930,6 +25948,7 @@ export namespace Prisma {
     name?: boolean
     abbreviation?: boolean
     website?: boolean
+    match_rules?: boolean
     created_at?: boolean
     modified_at?: boolean
     leagues?: boolean | governing_bodies$leaguesArgs<ExtArgs>
@@ -25943,6 +25962,7 @@ export namespace Prisma {
     name?: boolean
     abbreviation?: boolean
     website?: boolean
+    match_rules?: boolean
     created_at?: boolean
     modified_at?: boolean
   }
@@ -25964,6 +25984,7 @@ export namespace Prisma {
       name: string
       abbreviation: string | null
       website: string | null
+      match_rules: string | null
       created_at: Date | null
       modified_at: Date | null
     }, ExtArgs["result"]["governing_bodies"]>
@@ -26341,6 +26362,7 @@ export namespace Prisma {
     readonly name: FieldRef<"governing_bodies", 'String'>
     readonly abbreviation: FieldRef<"governing_bodies", 'String'>
     readonly website: FieldRef<"governing_bodies", 'String'>
+    readonly match_rules: FieldRef<"governing_bodies", 'String'>
     readonly created_at: FieldRef<"governing_bodies", 'DateTime'>
     readonly modified_at: FieldRef<"governing_bodies", 'DateTime'>
   }
@@ -63547,6 +63569,7 @@ export namespace Prisma {
     status: 'status',
     game_type: 'game_type',
     notes: 'notes',
+    match_rules: 'match_rules',
     created_at: 'created_at',
     modified_at: 'modified_at',
     default_reg_periods: 'default_reg_periods',
@@ -63589,6 +63612,7 @@ export namespace Prisma {
     name: 'name',
     abbreviation: 'abbreviation',
     website: 'website',
+    match_rules: 'match_rules',
     created_at: 'created_at',
     modified_at: 'modified_at'
   };
@@ -65748,6 +65772,7 @@ export namespace Prisma {
     status?: Enumgames_statusNullableFilter<"games"> | $Enums.games_status | null
     game_type?: Enumgames_game_typeNullableFilter<"games"> | $Enums.games_game_type | null
     notes?: StringNullableFilter<"games"> | string | null
+    match_rules?: StringNullableFilter<"games"> | string | null
     created_at?: DateTimeNullableFilter<"games"> | Date | string | null
     modified_at?: DateTimeNullableFilter<"games"> | Date | string | null
     default_reg_periods?: IntFilter<"games"> | number
@@ -65789,6 +65814,7 @@ export namespace Prisma {
     status?: SortOrderInput | SortOrder
     game_type?: SortOrderInput | SortOrder
     notes?: SortOrderInput | SortOrder
+    match_rules?: SortOrderInput | SortOrder
     created_at?: SortOrderInput | SortOrder
     modified_at?: SortOrderInput | SortOrder
     default_reg_periods?: SortOrder
@@ -65833,6 +65859,7 @@ export namespace Prisma {
     status?: Enumgames_statusNullableFilter<"games"> | $Enums.games_status | null
     game_type?: Enumgames_game_typeNullableFilter<"games"> | $Enums.games_game_type | null
     notes?: StringNullableFilter<"games"> | string | null
+    match_rules?: StringNullableFilter<"games"> | string | null
     created_at?: DateTimeNullableFilter<"games"> | Date | string | null
     modified_at?: DateTimeNullableFilter<"games"> | Date | string | null
     default_reg_periods?: IntFilter<"games"> | number
@@ -65874,6 +65901,7 @@ export namespace Prisma {
     status?: SortOrderInput | SortOrder
     game_type?: SortOrderInput | SortOrder
     notes?: SortOrderInput | SortOrder
+    match_rules?: SortOrderInput | SortOrder
     created_at?: SortOrderInput | SortOrder
     modified_at?: SortOrderInput | SortOrder
     default_reg_periods?: SortOrder
@@ -65908,6 +65936,7 @@ export namespace Prisma {
     status?: Enumgames_statusNullableWithAggregatesFilter<"games"> | $Enums.games_status | null
     game_type?: Enumgames_game_typeNullableWithAggregatesFilter<"games"> | $Enums.games_game_type | null
     notes?: StringNullableWithAggregatesFilter<"games"> | string | null
+    match_rules?: StringNullableWithAggregatesFilter<"games"> | string | null
     created_at?: DateTimeNullableWithAggregatesFilter<"games"> | Date | string | null
     modified_at?: DateTimeNullableWithAggregatesFilter<"games"> | Date | string | null
     default_reg_periods?: IntWithAggregatesFilter<"games"> | number
@@ -66020,6 +66049,7 @@ export namespace Prisma {
     name?: StringFilter<"governing_bodies"> | string
     abbreviation?: StringNullableFilter<"governing_bodies"> | string | null
     website?: StringNullableFilter<"governing_bodies"> | string | null
+    match_rules?: StringNullableFilter<"governing_bodies"> | string | null
     created_at?: DateTimeNullableFilter<"governing_bodies"> | Date | string | null
     modified_at?: DateTimeNullableFilter<"governing_bodies"> | Date | string | null
     leagues?: LeaguesListRelationFilter
@@ -66031,6 +66061,7 @@ export namespace Prisma {
     name?: SortOrder
     abbreviation?: SortOrderInput | SortOrder
     website?: SortOrderInput | SortOrder
+    match_rules?: SortOrderInput | SortOrder
     created_at?: SortOrderInput | SortOrder
     modified_at?: SortOrderInput | SortOrder
     leagues?: leaguesOrderByRelationAggregateInput
@@ -66045,6 +66076,7 @@ export namespace Prisma {
     name?: StringFilter<"governing_bodies"> | string
     abbreviation?: StringNullableFilter<"governing_bodies"> | string | null
     website?: StringNullableFilter<"governing_bodies"> | string | null
+    match_rules?: StringNullableFilter<"governing_bodies"> | string | null
     created_at?: DateTimeNullableFilter<"governing_bodies"> | Date | string | null
     modified_at?: DateTimeNullableFilter<"governing_bodies"> | Date | string | null
     leagues?: LeaguesListRelationFilter
@@ -66056,6 +66088,7 @@ export namespace Prisma {
     name?: SortOrder
     abbreviation?: SortOrderInput | SortOrder
     website?: SortOrderInput | SortOrder
+    match_rules?: SortOrderInput | SortOrder
     created_at?: SortOrderInput | SortOrder
     modified_at?: SortOrderInput | SortOrder
     _count?: governing_bodiesCountOrderByAggregateInput
@@ -66073,6 +66106,7 @@ export namespace Prisma {
     name?: StringWithAggregatesFilter<"governing_bodies"> | string
     abbreviation?: StringNullableWithAggregatesFilter<"governing_bodies"> | string | null
     website?: StringNullableWithAggregatesFilter<"governing_bodies"> | string | null
+    match_rules?: StringNullableWithAggregatesFilter<"governing_bodies"> | string | null
     created_at?: DateTimeNullableWithAggregatesFilter<"governing_bodies"> | Date | string | null
     modified_at?: DateTimeNullableWithAggregatesFilter<"governing_bodies"> | Date | string | null
   }
@@ -70623,6 +70657,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -70662,6 +70697,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -70694,6 +70730,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -70733,6 +70770,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -70769,6 +70807,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -70791,6 +70830,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -70815,6 +70855,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -70930,6 +70971,7 @@ export namespace Prisma {
     name: string
     abbreviation?: string | null
     website?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     leagues?: leaguesCreateNestedManyWithoutGoverning_bodiesInput
@@ -70941,6 +70983,7 @@ export namespace Prisma {
     name: string
     abbreviation?: string | null
     website?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     leagues?: leaguesUncheckedCreateNestedManyWithoutGoverning_bodiesInput
@@ -70951,6 +70994,7 @@ export namespace Prisma {
     name?: StringFieldUpdateOperationsInput | string
     abbreviation?: NullableStringFieldUpdateOperationsInput | string | null
     website?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     leagues?: leaguesUpdateManyWithoutGoverning_bodiesNestedInput
@@ -70962,6 +71006,7 @@ export namespace Prisma {
     name?: StringFieldUpdateOperationsInput | string
     abbreviation?: NullableStringFieldUpdateOperationsInput | string | null
     website?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     leagues?: leaguesUncheckedUpdateManyWithoutGoverning_bodiesNestedInput
@@ -70973,6 +71018,7 @@ export namespace Prisma {
     name: string
     abbreviation?: string | null
     website?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
   }
@@ -70981,6 +71027,7 @@ export namespace Prisma {
     name?: StringFieldUpdateOperationsInput | string
     abbreviation?: NullableStringFieldUpdateOperationsInput | string | null
     website?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   }
@@ -70990,6 +71037,7 @@ export namespace Prisma {
     name?: StringFieldUpdateOperationsInput | string
     abbreviation?: NullableStringFieldUpdateOperationsInput | string | null
     website?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   }
@@ -75815,6 +75863,7 @@ export namespace Prisma {
     status?: SortOrder
     game_type?: SortOrder
     notes?: SortOrder
+    match_rules?: SortOrder
     created_at?: SortOrder
     modified_at?: SortOrder
     default_reg_periods?: SortOrder
@@ -75853,6 +75902,7 @@ export namespace Prisma {
     status?: SortOrder
     game_type?: SortOrder
     notes?: SortOrder
+    match_rules?: SortOrder
     created_at?: SortOrder
     modified_at?: SortOrder
     default_reg_periods?: SortOrder
@@ -75879,6 +75929,7 @@ export namespace Prisma {
     status?: SortOrder
     game_type?: SortOrder
     notes?: SortOrder
+    match_rules?: SortOrder
     created_at?: SortOrder
     modified_at?: SortOrder
     default_reg_periods?: SortOrder
@@ -76015,6 +76066,7 @@ export namespace Prisma {
     name?: SortOrder
     abbreviation?: SortOrder
     website?: SortOrder
+    match_rules?: SortOrder
     created_at?: SortOrder
     modified_at?: SortOrder
   }
@@ -76028,6 +76080,7 @@ export namespace Prisma {
     name?: SortOrder
     abbreviation?: SortOrder
     website?: SortOrder
+    match_rules?: SortOrder
     created_at?: SortOrder
     modified_at?: SortOrder
   }
@@ -76037,6 +76090,7 @@ export namespace Prisma {
     name?: SortOrder
     abbreviation?: SortOrder
     website?: SortOrder
+    match_rules?: SortOrder
     created_at?: SortOrder
     modified_at?: SortOrder
   }
@@ -87939,6 +87993,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -87977,6 +88032,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -88133,6 +88189,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -88171,6 +88228,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -88218,6 +88276,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -88256,6 +88315,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -88541,6 +88601,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -88579,6 +88640,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -88878,6 +88940,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -88916,6 +88979,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -89013,6 +89077,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -89051,6 +89116,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -89138,6 +89204,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -89176,6 +89243,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -89295,6 +89363,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -89333,6 +89402,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -89472,6 +89542,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -89510,6 +89581,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -89593,6 +89665,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -89631,6 +89704,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -89662,6 +89736,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -89700,6 +89775,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -89747,6 +89823,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -89785,6 +89862,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -89816,6 +89894,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -89854,6 +89933,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -89941,6 +90021,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -89979,6 +90060,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -90156,6 +90238,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -90194,6 +90277,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -90353,6 +90437,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -90391,6 +90476,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -91550,6 +91636,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -91588,6 +91675,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -91635,6 +91723,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -91673,6 +91762,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -92594,6 +92684,7 @@ export namespace Prisma {
     name: string
     abbreviation?: string | null
     website?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     awards?: awardsCreateNestedManyWithoutGoverning_bodiesInput
@@ -92604,6 +92695,7 @@ export namespace Prisma {
     name: string
     abbreviation?: string | null
     website?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     awards?: awardsUncheckedCreateNestedManyWithoutGoverning_bodiesInput
@@ -92645,6 +92737,7 @@ export namespace Prisma {
     name?: StringFieldUpdateOperationsInput | string
     abbreviation?: NullableStringFieldUpdateOperationsInput | string | null
     website?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     awards?: awardsUpdateManyWithoutGoverning_bodiesNestedInput
@@ -92655,6 +92748,7 @@ export namespace Prisma {
     name?: StringFieldUpdateOperationsInput | string
     abbreviation?: NullableStringFieldUpdateOperationsInput | string | null
     website?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     awards?: awardsUncheckedUpdateManyWithoutGoverning_bodiesNestedInput
@@ -92710,6 +92804,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -92748,6 +92843,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -92891,6 +92987,7 @@ export namespace Prisma {
     status?: Enumgames_statusNullableFilter<"games"> | $Enums.games_status | null
     game_type?: Enumgames_game_typeNullableFilter<"games"> | $Enums.games_game_type | null
     notes?: StringNullableFilter<"games"> | string | null
+    match_rules?: StringNullableFilter<"games"> | string | null
     created_at?: DateTimeNullableFilter<"games"> | Date | string | null
     modified_at?: DateTimeNullableFilter<"games"> | Date | string | null
     default_reg_periods?: IntFilter<"games"> | number
@@ -92980,6 +93077,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -93018,6 +93116,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -94737,6 +94836,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -94775,6 +94875,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -95134,6 +95235,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -95172,6 +95274,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -95931,6 +96034,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -95968,6 +96072,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -96979,6 +97084,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -97016,6 +97122,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -97058,6 +97165,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -97095,6 +97203,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -103097,6 +103206,7 @@ export namespace Prisma {
     name: string
     abbreviation?: string | null
     website?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     leagues?: leaguesCreateNestedManyWithoutGoverning_bodiesInput
@@ -103107,6 +103217,7 @@ export namespace Prisma {
     name: string
     abbreviation?: string | null
     website?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     leagues?: leaguesUncheckedCreateNestedManyWithoutGoverning_bodiesInput
@@ -103390,6 +103501,7 @@ export namespace Prisma {
     name?: StringFieldUpdateOperationsInput | string
     abbreviation?: NullableStringFieldUpdateOperationsInput | string | null
     website?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     leagues?: leaguesUpdateManyWithoutGoverning_bodiesNestedInput
@@ -103400,6 +103512,7 @@ export namespace Prisma {
     name?: StringFieldUpdateOperationsInput | string
     abbreviation?: NullableStringFieldUpdateOperationsInput | string | null
     website?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     leagues?: leaguesUncheckedUpdateManyWithoutGoverning_bodiesNestedInput
@@ -106744,6 +106857,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -106827,6 +106941,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -106865,6 +106980,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -106900,6 +107016,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -106959,6 +107076,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -106980,6 +107098,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -107018,6 +107137,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -107053,6 +107173,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -108415,6 +108536,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -108520,6 +108642,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -108557,6 +108680,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -108592,6 +108716,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -108979,6 +109104,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -109004,6 +109130,7 @@ export namespace Prisma {
     status?: $Enums.games_status | null
     game_type?: $Enums.games_game_type | null
     notes?: string | null
+    match_rules?: string | null
     created_at?: Date | string | null
     modified_at?: Date | string | null
     default_reg_periods?: number
@@ -109439,6 +109566,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -109476,6 +109604,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -109511,6 +109640,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -109533,6 +109663,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -109570,6 +109701,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
@@ -109605,6 +109737,7 @@ export namespace Prisma {
     status?: NullableEnumgames_statusFieldUpdateOperationsInput | $Enums.games_status | null
     game_type?: NullableEnumgames_game_typeFieldUpdateOperationsInput | $Enums.games_game_type | null
     notes?: NullableStringFieldUpdateOperationsInput | string | null
+    match_rules?: NullableStringFieldUpdateOperationsInput | string | null
     created_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     modified_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     default_reg_periods?: IntFieldUpdateOperationsInput | number
